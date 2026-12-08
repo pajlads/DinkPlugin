@@ -28,6 +28,7 @@ import dinkplugin.util.KillCountService;
 import dinkplugin.util.Utils;
 import dinkplugin.util.WorldTypeTracker;
 import dinkplugin.util.text.ExpansionContext;
+import dinkplugin.util.text.ExpansionUtil;
 import dinkplugin.util.text.TextExpansionService;
 import lombok.extern.slf4j.Slf4j;
 import net.runelite.api.ChatMessageType;
@@ -267,15 +268,20 @@ public class DinkPlugin extends Plugin {
                 ? message.getName()
                 : message.getSender()
         );
-        var localPlayer = client.getLocalPlayer();
-        int gender = localPlayer != null && source.equals(localPlayer.getName())
-            ? localPlayer.getPlayerComposition().getGender() : 2;
-        String chatMessage = Utils.sanitize(
-            TextExpansionService.expandText(
-                client.macroExpand(message.getMessage()),
-                new ExpansionContext(gender, source)
-            )
-        );
+        String chatMessage;
+        if (ExpansionUtil.NON_EXPANDABLE.contains(message.getType())) {
+            chatMessage = Utils.sanitize(message.getMessage());
+        } else {
+            var localPlayer = client.getLocalPlayer();
+            int gender = localPlayer != null && source.equals(localPlayer.getName())
+                ? localPlayer.getPlayerComposition().getGender() : 2;
+            chatMessage = Utils.sanitize(
+                TextExpansionService.expandText(
+                    client.macroExpand(message.getMessage()),
+                    new ExpansionContext(gender, source)
+                )
+            );
+        }
 
         chatNotifier.onMessage(message.getType(), source, chatMessage);
         switch (message.getType()) {

@@ -1,12 +1,22 @@
 package dinkplugin.util.text;
 
 import lombok.experimental.UtilityClass;
+import net.runelite.api.ChatMessageType;
 
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.EnumSet;
 import java.util.List;
+import java.util.Set;
 
 @UtilityClass
 public class ExpansionUtil {
+
+    public static final Set<ChatMessageType> NON_EXPANDABLE = Collections.unmodifiableSet(EnumSet.of(
+        ChatMessageType.PUBLICCHAT, ChatMessageType.PRIVATECHAT, ChatMessageType.PRIVATECHATOUT,
+        ChatMessageType.FRIENDSCHAT, ChatMessageType.AUTOTYPER, ChatMessageType.SPAM,
+        ChatMessageType.CLAN_CHAT, ChatMessageType.CLAN_GUEST_CHAT, ChatMessageType.CLAN_GIM_CHAT
+    ));
 
     public static String[] splitArgs(String text) {
         List<String> args = new ArrayList<>();
