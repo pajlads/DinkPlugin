@@ -27,8 +27,12 @@ import dinkplugin.util.RaidTracker;
 import dinkplugin.util.KillCountService;
 import dinkplugin.util.Utils;
 import dinkplugin.util.WorldTypeTracker;
+import dinkplugin.util.text.ExpansionContext;
+import dinkplugin.util.text.ExpansionUtil;
+import dinkplugin.util.text.TextExpansionService;
 import lombok.extern.slf4j.Slf4j;
 import net.runelite.api.ChatMessageType;
+import net.runelite.api.Client;
 import net.runelite.api.GameState;
 import net.runelite.api.events.AccountHashChanged;
 import net.runelite.api.events.ActorDeath;
@@ -82,6 +86,7 @@ public class DinkPlugin extends Plugin {
     public static final String USER_AGENT = RuneLite.USER_AGENT + " (Dink/1.x)";
 
     private @Inject ChatMessageManager chatManager;
+    private @Inject Client client;
 
     private @Inject SettingsManager settingsManager;
     private @Inject VersionManager versionManager;
@@ -258,8 +263,26 @@ public class DinkPlugin extends Plugin {
 
     @Subscribe(priority = 1) // run before the base loot tracker plugin
     public void onChatMessage(ChatMessage message) {
-        String chatMessage = Utils.sanitize(message.getMessage());
-        String source = message.getName() != null && !message.getName().isEmpty() ? message.getName() : message.getSender();
+        String source = Utils.sanitize(
+            message.getName() != null && !message.getName().isEmpty()
+                ? message.getName()
+                : message.getSender()
+        );
+        String chatMessage;
+        if (ExpansionUtil.NON_EXPANDABLE.contains(message.getType())) {
+            chatMessage = Utils.sanitize(message.getMessage());
+        } else {
+            var localPlayer = client.getLocalPlayer();
+            int gender = localPlayer != null && source.equals(localPlayer.getName())
+                ? localPlayer.getPlayerComposition().getGender() : 2;
+            chatMessage = Utils.sanitize(
+                TextExpansionService.expandText(
+                    client.macroExpand(message.getMessage()),
+                    new ExpansionContext(gender, source)
+                )
+            );
+        }
+
         chatNotifier.onMessage(message.getType(), source, chatMessage);
         switch (message.getType()) {
             case GAMEMESSAGE:

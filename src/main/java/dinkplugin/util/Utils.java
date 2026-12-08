@@ -69,7 +69,7 @@ public class Utils {
     /**
      * @see Text#removeTags(String)
      */
-    private static final Pattern TAG_REGEXP = Pattern.compile("(<[^>]*>)|(@[^@\\s]+@)");
+    private static final Pattern TAG_REGEXP = Pattern.compile("<(?!lt|gt)[^>]*>");
 
     public final Color GREEN = ColorUtil.fromHex("006c4c"); // dark shade of PINK in CIELCh_uv color space
     public final Color PINK = ColorUtil.fromHex("#f40098"); // analogous to RED in CIELCh_uv color space
@@ -112,9 +112,14 @@ public class Utils {
 
     public String sanitize(String str) {
         if (str == null || str.isEmpty()) return "";
-        return TAG_REGEXP.matcher(str.replace("<br>", "\n"))
-            .replaceAll("")
-            .replace('\u00A0', ' ')
+        String unescaped = str.replace('\u00A0', ' ')
+            .replace("<br>", "\n")
+            .replace("<n>", "\n")
+            .replace("<nbh>", "-")
+            .replace("<at>", "@");
+        return TAG_REGEXP.matcher(unescaped).replaceAll("")
+            .replace("<lt>", "<")
+            .replace("<gt>", ">")
             .trim();
     }
 
