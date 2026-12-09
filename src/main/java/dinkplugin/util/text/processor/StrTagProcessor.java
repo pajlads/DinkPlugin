@@ -11,28 +11,25 @@ public class StrTagProcessor implements TagProcessor {
 
     @Override
     public void process(String tag, StringBuilder output, ExpansionContext context, RecursiveExpander recursiveExpansion) {
+        // Assignment: first '=' with the rest unquoted. Read: split on ':'; unset writes nothing.
         int eqIdx = tag.indexOf('=');
         if (eqIdx != -1) {
-            // assignment, e.g. "str_a=Hello"
             String name = tag.substring(0, eqIdx);
             context.setStr(name, ExpansionUtil.unquote(tag.substring(eqIdx + 1)));
             return;
         }
 
-        int colonIdx = tag.indexOf(':');
-        String name = colonIdx == -1 ? tag : tag.substring(0, colonIdx);
-        String value = context.getStr(name);
+        ExpansionUtil.Split2 get = ExpansionUtil.split2(tag, ':');
+        String value = context.getStr(get.first);
         if (value == null) {
-            output.append("null");
             return;
         }
-        if (colonIdx != -1) {
-            String format = tag.substring(colonIdx + 1);
-            if (format.equalsIgnoreCase("lower")) {
+        if (get.count != 1) {
+            if (get.second.equalsIgnoreCase("lower")) {
                 output.append(ExpansionUtil.changeCase(value, true));
                 return;
             }
-            if (format.equalsIgnoreCase("upper")) {
+            if (get.second.equalsIgnoreCase("upper")) {
                 output.append(ExpansionUtil.changeCase(value, false));
                 return;
             }

@@ -2,6 +2,7 @@ package dinkplugin.util.text.processor;
 
 import dinkplugin.util.text.ChatMarkupFormats;
 import dinkplugin.util.text.ExpansionContext;
+import dinkplugin.util.text.ExpansionUtil;
 
 public class IntTagProcessor implements TagProcessor {
     @Override
@@ -11,31 +12,25 @@ public class IntTagProcessor implements TagProcessor {
 
     @Override
     public void process(String tag, StringBuilder output, ExpansionContext context, RecursiveExpander recursiveExpansion) {
-        int eqIdx = tag.indexOf('=');
-        if (eqIdx != -1) {
-            // assignment, e.g. "int_0=12345"
-            String name = tag.substring(0, eqIdx);
-            String valueStr = tag.substring(eqIdx + 1);
-            context.setInt(name, "pronoun".equals(valueStr) ? context.getPronoun() : parseValue(valueStr));
+        // Split on '=' / ':' (first two parts). "int_0=" is a read, not an assignment.
+        ExpansionUtil.Split2 set = ExpansionUtil.split2(tag, '=');
+        if (set.count != 1) {
+            context.setInt(set.first, "pronoun".equals(set.second) ? context.getPronoun() : parseValue(set.second));
             return;
         }
 
-        int colonIdx = tag.indexOf(':');
-        String name = colonIdx == -1 ? tag : tag.substring(0, colonIdx);
-        Integer stored = context.getInt(name);
+        ExpansionUtil.Split2 get = ExpansionUtil.split2(tag, ':');
+        Integer stored = context.getInt(get.first);
         int value = stored != null ? stored : -1;
-        if (colonIdx == -1) {
+        if (get.count == 1) {
             output.append(value);
         } else {
-            ChatMarkupFormats.appendFormat(output, value, tag.substring(colonIdx + 1));
+            ChatMarkupFormats.appendFormat(output, value, get.second);
         }
     }
 
     private static int parseValue(String valueStr) {
-        try {
-            return Integer.parseInt(valueStr);
-        } catch (NumberFormatException e) {
-            return 0;
-        }
+        Integer parsed = ExpansionUtil.parseIntOrNull(valueStr);
+        return parsed != null ? parsed : 0;
     }
 }

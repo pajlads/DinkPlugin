@@ -6,23 +6,25 @@ import dinkplugin.util.text.ExpansionContext;
 public class SwitchTagProcessor implements TagProcessor {
     @Override
     public boolean accepts(String tag) {
-        return tag.startsWith("switch,");
+        return tag.startsWith("switch");
     }
 
     @Override
     public void process(String tag, StringBuilder output, ExpansionContext context, RecursiveExpander recursiveExpansion) {
-        // tag format: "switch,selector,choice0,choice1,..."
-        String[] args = ExpansionUtil.splitArgs(tag.substring(7)); // skip "switch," prefix
-        if (args.length < 2) {
-            output.append('<').append(tag).append('>');
-            return;
-        }
+        // Fields split on unescaped commas ("switch" is field 0); expand the chosen field.
+        String[] fields = ExpansionUtil.splitArgs(tag);
 
-        int index = resolveSelector(args[0], context);
-        String choice = index >= 0 && index < args.length - 1 ? args[1 + index] : args[args.length - 1];
+        int selector = -1;
+        if (fields.length >= 2) {
+            selector = resolveSelector(fields[1], context);
+        }
+        String choice = selector >= 0 && selector < fields.length - 2
+            ? fields[selector + 2]
+            : fields[fields.length - 1];
         recursiveExpansion.expand(choice, output);
     }
 
+    // Selector: pronoun, then an int or long variable (long truncated to int), then a bool; -1 if unset.
     private int resolveSelector(String selector, ExpansionContext context) {
         if (selector.equals("pronoun")) {
             return context.getPronoun();
@@ -36,9 +38,6 @@ public class SwitchTagProcessor implements TagProcessor {
             return longVal.intValue();
         }
         Boolean boolVal = context.getBool(selector);
-        if (boolVal != null) {
-            return boolVal ? 1 : 0;
-        }
-        return -1;
+        return boolVal == null ? -1 : (boolVal ? 1 : 0);
     }
 }

@@ -8,138 +8,149 @@ import java.util.Objects;
 public class CondTagProcessor implements TagProcessor {
     @Override
     public boolean accepts(String tag) {
-        return tag.startsWith("cond,");
+        return tag.startsWith("cond");
     }
 
     @Override
     public void process(String tag, StringBuilder output, ExpansionContext context, RecursiveExpander recursiveExpansion) {
-        // tag format: "cond,expression,then,else"
-        String[] args = ExpansionUtil.splitArgs(tag.substring(5)); // skip "cond," prefix
-        if (args.length != 3) {
+        // cond,<test>,<then>,<else>: expand the chosen branch. Fields split on every
+        // unescaped comma, even inside nested tags.
+        String[] fields = ExpansionUtil.splitArgs(tag);
+        if (fields.length != 4) {
             return;
         }
 
-        Boolean result = evaluateCondition(args[0].trim(), context);
-        recursiveExpansion.expand(Boolean.TRUE.equals(result) ? args[1] : args[2], output);
+        Boolean result = evaluateCondition(fields[1].trim(), context);
+        recursiveExpansion.expand(Boolean.TRUE.equals(result) ? fields[2] : fields[3], output);
     }
 
-    private Boolean evaluateCondition(String expression, ExpansionContext context) {
-        if (expression.startsWith("bool")) {
-            int opStart = findOperator(expression, 0);
-            if (opStart == -1) {
-                return context.getBool(expression);
+    private Boolean evaluateCondition(String test, ExpansionContext context) {
+        if (test.startsWith("bool")) {
+            CmpSplit sides = splitCmp(test);
+            if (!sides.hasOp) {
+                return context.getBool(test);
             }
-            int opEnd = operatorEnd(expression, opStart);
-            Boolean left = context.getBool(expression.substring(0, opStart).trim());
-            Boolean right = context.getBool(expression.substring(opEnd).trim());
-            switch (expression.substring(opStart, opEnd)) {
+            Boolean x = context.getBool(sides.first.trim());
+            Boolean y = context.getBool(sides.second.trim());
+            switch (sides.op) {
                 case "=":
-                    return Objects.equals(left, right);
+                    return Objects.equals(x, y);
                 case "!":
-                    return !Objects.equals(left, right);
+                    return !Objects.equals(x, y);
                 default:
                     return null;
             }
         }
 
-        if (expression.startsWith("!")) {
-            Boolean value = context.getBool(expression.substring(1));
+        if (test.startsWith("!")) {
+            Boolean value = context.getBool(test.substring(1));
             return value == null ? null : !value;
         }
 
-        if (expression.startsWith("str")) {
-            String value = context.getStr(expression);
+        if (test.startsWith("str")) {
+            String value = context.getStr(test);
             return value != null && !value.isEmpty();
         }
 
-        int opStart = findOperator(expression, 0);
-        if (opStart == -1) {
-            return false;
+        CmpSplit sides = splitCmp(test);
+        if (!sides.hasOp) {
+            return null;
         }
-        int opEnd = operatorEnd(expression, opStart);
-        if (findOperator(expression, opEnd) != -1) {
-            // chained comparisons are not supported
-            return false;
-        }
-
-        long left = getNumericValue(expression.substring(0, opStart).trim(), context);
-        long right = getNumericValue(expression.substring(opEnd).trim(), context);
-
-        switch (expression.substring(opStart, opEnd)) {
+        // Left is a variable name only (never a literal); right also allows
+        // max_int/max_long sentinels and int64 literals. Unset reads as -1.
+        long x = operandValue(sides.first.trim(), context, false);
+        long y = operandValue(sides.second.trim(), context, true);
+        switch (sides.op) {
             case "=":
-                return left == right;
+                return x == y;
             case "!":
-                return left != right;
+                return x != y;
             case "<":
-                return left < right;
+                return x < y;
             case "<=":
-                return left <= right;
+                return x <= y;
             case ">":
-                return left > right;
+                return x > y;
             case ">=":
-                return left >= right;
+                return x >= y;
             default:
-                return false;
+                return null;
         }
     }
 
-    private long getNumericValue(String name, ExpansionContext context) {
-        if (name.startsWith("int_")) {
-            Integer val = context.getInt(name);
-            return val != null ? val : -1;
-        } else if (name.startsWith("long_")) {
-            Long val = context.getLong(name);
-            return val != null ? val : -1L;
+    private static long operandValue(String name, ExpansionContext context, boolean literal) {
+        if (literal && name.equals("max_int")) {
+            return Integer.MAX_VALUE;
         }
-        try {
-            return Long.parseLong(name);
-        } catch (NumberFormatException e) {
-            return -1L;
+        if (literal && name.equals("max_long")) {
+            return Long.MAX_VALUE;
         }
+        Integer intValue = context.getInt(name);
+        if (intValue != null) {
+            return intValue;
+        }
+        Long longValue = context.getLong(name);
+        if (longValue != null) {
+            return longValue;
+        }
+        if (literal) {
+            Long parsed = ExpansionUtil.parseLongOrNull(name);
+            if (parsed != null) {
+                return parsed;
+            }
+        }
+        return -1L;
     }
 
     /**
-     * Returns the index of the first valid comparison operator ({@code =}, {@code !}, {@code <},
-     * {@code >}, {@code <=}, {@code >=}, {@code !=} or {@code ==}) at or after {@code from},
-     * or {@code -1} if there is none. An operator run that is not valid (e.g. {@code >==})
-     * does not match; scanning resumes one character later, mirroring the previous behavior.
+     * Splits on the first run of [{@code <>=!}]+. A trailing run with nothing
+     * after it is not an operator, so {@code "bool_x="} is a single name.
      */
-    private static int findOperator(String expression, int from) {
-        for (int i = from; i < expression.length(); i++) {
-            char c = expression.charAt(i);
-            if (c != '<' && c != '>' && c != '=' && c != '!') {
-                continue;
-            }
-            int end = operatorEnd(expression, i);
-            if (isValidOperator(expression, i, end) && (i > 0 || c == '!')) {
+    private static final class CmpSplit {
+        final String first;
+        final String second;
+        final String op;
+        final boolean hasOp;
+
+        CmpSplit(String first, String second, String op, boolean hasOp) {
+            this.first = first;
+            this.second = second;
+            this.op = op;
+            this.hasOp = hasOp;
+        }
+    }
+
+    private static CmpSplit splitCmp(String s) {
+        int sep = indexOfCmp(s, 0);
+        if (sep < 0) {
+            return new CmpSplit(s, "", "", false);
+        }
+        int end = skipCmp(s, sep);
+        String second = s.substring(end);
+        if (second.isEmpty()) {
+            return new CmpSplit(s, "", "", false);
+        }
+        return new CmpSplit(s.substring(0, sep), second, s.substring(sep, end), true);
+    }
+
+    private static int indexOfCmp(String s, int from) {
+        for (int i = from; i < s.length(); i++) {
+            if (isCmp(s.charAt(i))) {
                 return i;
             }
         }
         return -1;
     }
 
-    private static int operatorEnd(String expression, int start) {
-        int end = start + 1;
-        while (end < expression.length()) {
-            char c = expression.charAt(end);
-            if (c != '<' && c != '>' && c != '=') {
-                break;
-            }
-            end++;
+    private static int skipCmp(String s, int from) {
+        int i = from;
+        while (i < s.length() && isCmp(s.charAt(i))) {
+            i++;
         }
-        return end;
+        return i;
     }
 
-    private static boolean isValidOperator(String expression, int start, int end) {
-        int len = end - start;
-        if (len == 1) {
-            return true;
-        }
-        if (len != 2) {
-            return false;
-        }
-        char first = expression.charAt(start);
-        char second = expression.charAt(start + 1);
-        return second == '=' && (first == '<' || first == '>' || first == '!' || first == '=');
+    private static boolean isCmp(char ch) {
+        return ch == '<' || ch == '>' || ch == '=' || ch == '!';
     }
 }
