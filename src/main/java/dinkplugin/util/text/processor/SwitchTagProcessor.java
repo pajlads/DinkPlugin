@@ -3,36 +3,24 @@ package dinkplugin.util.text.processor;
 import dinkplugin.util.text.ExpansionUtil;
 import dinkplugin.util.text.ExpansionContext;
 
-import java.util.function.UnaryOperator;
-
 public class SwitchTagProcessor implements TagProcessor {
     @Override
     public boolean accepts(String tag) {
-        return tag.startsWith("switch");
+        return tag.startsWith("switch,");
     }
 
     @Override
-    public void process(String tag, StringBuilder output, ExpansionContext context, UnaryOperator<String> recursiveExpansion) {
+    public void process(String tag, StringBuilder output, ExpansionContext context, RecursiveExpander recursiveExpansion) {
         // tag format: "switch,selector,choice0,choice1,..."
-        // skip "switch," prefix
-        String argsText = tag.substring(7); // "switch,".length() = 7
-        String[] args = ExpansionUtil.splitArgs(argsText);
+        String[] args = ExpansionUtil.splitArgs(tag.substring(7)); // skip "switch," prefix
         if (args.length < 2) {
             output.append('<').append(tag).append('>');
             return;
         }
 
-        String selector = args[0];
-        int index = resolveSelector(selector, context);
-
-        String choice;
-        if (index >= 0 && index < args.length - 1) {
-            choice = args[1 + index];
-        } else {
-            choice = args[args.length - 1];
-        }
-
-        output.append(recursiveExpansion.apply(choice));
+        int index = resolveSelector(args[0], context);
+        String choice = index >= 0 && index < args.length - 1 ? args[1 + index] : args[args.length - 1];
+        recursiveExpansion.expand(choice, output);
     }
 
     private int resolveSelector(String selector, ExpansionContext context) {

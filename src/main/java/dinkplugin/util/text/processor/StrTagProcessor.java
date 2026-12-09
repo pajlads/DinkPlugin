@@ -3,8 +3,6 @@ package dinkplugin.util.text.processor;
 import dinkplugin.util.text.ExpansionUtil;
 import dinkplugin.util.text.ExpansionContext;
 
-import java.util.function.UnaryOperator;
-
 public class StrTagProcessor implements TagProcessor {
     @Override
     public boolean accepts(String tag) {
@@ -12,34 +10,33 @@ public class StrTagProcessor implements TagProcessor {
     }
 
     @Override
-    public void process(String tag, StringBuilder output, ExpansionContext context, UnaryOperator<String> recursiveExpansion) {
+    public void process(String tag, StringBuilder output, ExpansionContext context, RecursiveExpander recursiveExpansion) {
         int eqIdx = tag.indexOf('=');
-        if (eqIdx == -1) {
-            int colonIdx = tag.indexOf(':');
-            if (colonIdx == -1) {
-                // full name like "str_a"
-                String value = context.getStr(tag);
-                output.append(value != null ? value : "null");
-            } else {
-                String name = tag.substring(0, colonIdx); // full name like "str_a"
-                String format = tag.substring(colonIdx + 1).toLowerCase();
-                String value = context.getStr(name);
-                if (value != null) {
-                    if (format.equals("lower")) {
-                        output.append(ExpansionUtil.changeCase(value, true));
-                    } else if (format.equals("upper")) {
-                        output.append(ExpansionUtil.changeCase(value, false));
-                    } else {
-                        output.append(value);
-                    }
-                } else {
-                    output.append("null");
-                }
-            }
-        } else {
+        if (eqIdx != -1) {
+            // assignment, e.g. "str_a=Hello"
             String name = tag.substring(0, eqIdx);
-            String value = ExpansionUtil.unquote(tag.substring(eqIdx + 1));
-            context.setStr(name, value);
+            context.setStr(name, ExpansionUtil.unquote(tag.substring(eqIdx + 1)));
+            return;
         }
+
+        int colonIdx = tag.indexOf(':');
+        String name = colonIdx == -1 ? tag : tag.substring(0, colonIdx);
+        String value = context.getStr(name);
+        if (value == null) {
+            output.append("null");
+            return;
+        }
+        if (colonIdx != -1) {
+            String format = tag.substring(colonIdx + 1);
+            if (format.equalsIgnoreCase("lower")) {
+                output.append(ExpansionUtil.changeCase(value, true));
+                return;
+            }
+            if (format.equalsIgnoreCase("upper")) {
+                output.append(ExpansionUtil.changeCase(value, false));
+                return;
+            }
+        }
+        output.append(value);
     }
 }

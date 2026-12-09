@@ -2,8 +2,6 @@ package dinkplugin.util.text.processor;
 
 import dinkplugin.util.text.ExpansionContext;
 
-import java.util.function.UnaryOperator;
-
 public class BoolTagProcessor implements TagProcessor {
     @Override
     public boolean accepts(String tag) {
@@ -11,7 +9,7 @@ public class BoolTagProcessor implements TagProcessor {
     }
 
     @Override
-    public void process(String tag, StringBuilder output, ExpansionContext context, UnaryOperator<String> recursiveExpansion) {
+    public void process(String tag, StringBuilder output, ExpansionContext context, RecursiveExpander recursiveExpansion) {
         int eqIdx = tag.indexOf('=');
         if (eqIdx == -1) {
             // full name like "bool_a"
@@ -19,19 +17,22 @@ public class BoolTagProcessor implements TagProcessor {
             output.append(value == null ? -1 : (value ? 1 : 0));
         } else {
             String name = tag.substring(0, eqIdx);
-            String valueStr = tag.substring(eqIdx + 1);
-            try {
-                int parsed = Integer.parseInt(valueStr);
-                if (parsed == 0) {
-                    context.setBool(name, false);
-                } else if (parsed == 1) {
-                    context.setBool(name, true);
-                } else {
-                    context.setBool(name, null);
-                }
-            } catch (NumberFormatException e) {
-                context.setBool(name, null);
-            }
+            context.setBool(name, parseBool(tag.substring(eqIdx + 1)));
         }
+    }
+
+    private static Boolean parseBool(String valueStr) {
+        try {
+            int parsed = Integer.parseInt(valueStr);
+            if (parsed == 0) {
+                return Boolean.FALSE;
+            }
+            if (parsed == 1) {
+                return Boolean.TRUE;
+            }
+        } catch (NumberFormatException ignored) {
+            // fall through: anything other than 0/1 is unset
+        }
+        return null;
     }
 }

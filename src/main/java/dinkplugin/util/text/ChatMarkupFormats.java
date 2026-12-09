@@ -11,291 +11,316 @@ public class ChatMarkupFormats {
         "Jan", "Feb", "Mar", "Apr", "May", "Jun",
         "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"
     };
+    private static final LocalDate BASE_DATE = LocalDate.of(1970, 1, 1);
+    private static final long[] POW10 = {
+        1L, 10L, 100L, 1_000L, 10_000L, 100_000L, 1_000_000L, 10_000_000L,
+        100_000_000L, 1_000_000_000L, 10_000_000_000L, 100_000_000_000L,
+        1_000_000_000_000L, 10_000_000_000_000L, 100_000_000_000_000L,
+        1_000_000_000_000_000L, 10_000_000_000_000_000L, 100_000_000_000_000_000L,
+        1_000_000_000_000_000_000L
+    };
 
     public static String format(Object value, String format) {
-        if (value == null || value.toString().isEmpty()) {
+        if (value == null) {
             return "";
         }
-
-        // Parse format like "scale_3", "scale_3_1", "scale_3_1_z"
-        if (format.startsWith("scale_")) {
-            return formatScale(value, format.substring(6));
+        if (value instanceof Integer || value instanceof Long) {
+            return format(((Number) value).longValue(), format);
         }
-
-        // spacer_N and spacer_N_z
-        if (format.startsWith("spacer_")) {
-            return formatSpacer(value, format.substring(7));
+        if (value instanceof Number) {
+            return formatFloatingPoint((Number) value, format);
         }
-
-        // decimal_N and decimal_N_z
-        if (format.startsWith("decimal_")) {
-            return formatDecimal(value, format.substring(8));
-        }
-
-        // percent_N and percent_N_z
-        if (format.startsWith("percent_")) {
-            return formatPercent(value, format.substring(8));
-        }
-
-        // zeropad_N
-        if (format.startsWith("zeropad_")) {
-            return formatZeropad(value, format.substring(8));
-        }
-
-        switch (format) {
-            case "spacer":
-                return formatWithCommas(value);
-            case "percent":
-                double num = ((Number) value).doubleValue();
-                return String.format(Locale.ROOT, "%.0f%%", num);
-            case "date":
-                long days;
-                if (value instanceof Integer) {
-                    days = (Integer) value;
-                } else if (value instanceof Long) {
-                    days = (Long) value;
-                } else {
-                    return "-";
-                }
-                if (days >= 0 && days < 364868) {
-                    LocalDate baseDate = LocalDate.of(1970, 1, 1);
-                    LocalDate targetDate = baseDate.plusDays(days + 11745);
-
-                    int day = targetDate.getDayOfMonth();
-                    String month = MONTHS[targetDate.getMonthValue() - 1];
-                    int year = targetDate.getYear();
-
-                    return String.format(Locale.ROOT, "%d-%s-%d", day, month, year);
-                }
-                return "-";
-            default:
-                break;
-        }
-
         return value.toString();
     }
 
     public static String format(int value, String format) {
-        return format((Object) value, format);
+        return format((long) value, format);
     }
 
     public static String format(long value, String format) {
-        return format((Object) value, format);
+        StringBuilder output = new StringBuilder(16);
+        appendFormat(output, value, format);
+        return output.toString();
     }
 
-    private static String formatSpacer(Object value, String spec) {
-        boolean trimZeros = true;
-        if (spec.endsWith("_z")) {
-            trimZeros = false;
-            spec = spec.substring(0, spec.length() - 2);
-        }
-
-        int decimals = 0;
-        try {
-            decimals = Integer.parseInt(spec);
-        } catch (NumberFormatException ignored) {}
-
-        long v = ((Number) value).longValue();
-        boolean neg = v < 0;
-        long a = neg ? -v : v;
-
-        if (decimals <= 0) {
-            String formatted = formatWithCommas(a);
-            return neg ? "-" + formatted : formatted;
-        }
-
-        // Scale the value by 10^decimals to get the fractional part
-        long divisor = 1;
-        for (int i = 0; i < decimals; i++) {
-            divisor *= 10;
-        }
-
-        long intPart = a / divisor;
-        long fracPart = a % divisor;
-
-        String intStr = formatWithCommas(intPart);
-        String fracStr = String.format(Locale.ROOT, "%0" + decimals + "d", fracPart);
-
-        if (trimZeros) {
-            fracStr = fracStr.replaceAll("0+$", "");
-        }
-
-        String result = intStr;
-        if (!fracStr.isEmpty()) {
-            result += "." + fracStr;
-        }
-
-        return neg ? "-" + result : result;
-    }
-
-    private static String formatDecimal(Object value, String spec) {
-        boolean trimZeros = true;
-        if (spec.endsWith("_z")) {
-            trimZeros = false;
-            spec = spec.substring(0, spec.length() - 2);
-        }
-
-        int decimals = 2;
-        try {
-            decimals = Integer.parseInt(spec);
-        } catch (NumberFormatException ignored) {}
-
-        double num = ((Number) value).doubleValue();
-        double result = num / Math.pow(10, decimals);
-
-        String formatStr = "%." + decimals + "f";
-        String formatted = String.format(Locale.ROOT, formatStr, result);
-
-        if (trimZeros) {
-            formatted = formatted.replaceAll("0+$", "").replaceAll("\\.$", "");
-        }
-        return formatted;
-    }
-
-    private static String formatPercent(Object value, String spec) {
-        boolean trimZeros = true;
-        if (spec.endsWith("_z")) {
-            trimZeros = false;
-            spec = spec.substring(0, spec.length() - 2);
-        }
-
-        int decimals = 0;
-        try {
-            decimals = Integer.parseInt(spec);
-        } catch (NumberFormatException ignored) {}
-
-        double num = ((Number) value).doubleValue();
-        double result = num / Math.pow(10, decimals);
-
-        String formatStr = "%." + decimals + "f%%";
-        String formatted = String.format(Locale.ROOT, formatStr, result);
-
-        if (trimZeros) {
-            formatted = formatted.replaceAll("0+$", "").replaceAll("\\.$", "");
-        }
-        return formatted;
-    }
-
-    private static String formatZeropad(Object value, String spec) {
-        int width = 3;
-        try {
-            width = Integer.parseInt(spec);
-        } catch (NumberFormatException ignored) {}
-
-        if (value instanceof Integer) {
-            int num = (Integer) value;
-            if (num >= 0) {
-                return String.format(Locale.ROOT, "%0" + width + "d", num);
-            } else {
-                return Integer.toString(num);
-            }
-        } else if (value instanceof Long) {
-            long num = (Long) value;
-            if (num >= 0) {
-                return String.format(Locale.ROOT, "%0" + width + "d", num);
-            } else {
-                return Long.toString(num);
-            }
-        }
-        return value.toString();
-    }
-
-    private static String formatScale(Object value, String spec) {
-        boolean trimZeros = true;
-        if (spec.endsWith("_z")) {
-            trimZeros = false;
-            spec = spec.substring(0, spec.length() - 2);
-        }
-
-        int width = 0;
-        int decimals = 0;
-
-        String[] parts = spec.split("_");
-        if (parts.length >= 1) {
-            try {
-                width = Integer.parseInt(parts[0]);
-            } catch (NumberFormatException ignored) {}
-        }
-        if (parts.length >= 2) {
-            try {
-                decimals = Integer.parseInt(parts[1]);
-            } catch (NumberFormatException ignored) {}
-        }
-
-        long v = ((Number) value).longValue();
-        boolean neg = v < 0;
-        long a = neg ? -v : v;
-
-        int digits = digitCount(a);
-
-        if (digits > width) {
-            if (a >= 100) {
-                if (digitCount(a / 1000) <= width) {
-                    return formatScaled(v, 1000, "K", decimals, trimZeros, neg);
-                } else if (a >= 100000) {
-                    if (digitCount(a / 1000000) <= width) {
-                        return formatScaled(v, 1000000, "M", decimals, trimZeros, neg);
-                    } else if (a >= 100000000 && digitCount(a / 1000000000) <= width) {
-                        return formatScaled(v, 1000000000, "B", decimals, trimZeros, neg);
-                    }
-                }
-            }
-        }
-
-        if (neg) {
-            return "-" + formatWithCommas(a);
-        }
-        return formatWithCommas(a);
-    }
-
-    private static int digitCount(long a) {
-        if (a == 0) return 1;
-        return (int) Math.floor(Math.log10(a)) + 1;
-    }
-
-    private static String formatScaled(long v, long div, String suffix, int decimals, boolean trimZeros, boolean neg) {
-        long scaled = v / div;
-        if (decimals > 0) {
-            long frac = Math.abs(v % div);
-            for (int i = 0; i < decimals; i++) {
-                frac *= 10;
-            }
-            frac /= div;
-
-            String result = String.format(Locale.ROOT, "%d", Math.abs(scaled));
-            if (frac > 0 || !trimZeros) {
-                String fracStr = String.format(Locale.ROOT, "%0" + decimals + "d", frac);
-                if (trimZeros) {
-                    fracStr = fracStr.replaceAll("0+$", "");
-                }
-                if (!fracStr.isEmpty()) {
-                    result += "." + fracStr;
-                }
-            }
-            if (neg) {
-                result = "-" + result;
-            }
-            return result + suffix;
+    /**
+     * Appends {@code value} formatted per {@code format} to {@code output}. Integral values are
+     * formatted with plain arithmetic, avoiding {@code String.format} and regexes on this hot path.
+     */
+    public static void appendFormat(StringBuilder output, long value, String format) {
+        if (format.startsWith("scale_")) {
+            appendScale(output, value, format);
+        } else if (format.startsWith("spacer_")) {
+            appendSpacer(output, value, format);
+        } else if (format.startsWith("decimal_")) {
+            appendDecimal(output, value, format, false);
+        } else if (format.startsWith("percent_")) {
+            appendDecimal(output, value, format, true);
+        } else if (format.startsWith("zeropad_")) {
+            appendZeropad(output, value, format);
         } else {
-            if (neg) {
-                return "-" + formatWithCommas(Math.abs(scaled)) + suffix;
+            switch (format) {
+                case "spacer":
+                    appendGrouped(output, value);
+                    break;
+                case "percent":
+                    output.append(value).append('%');
+                    break;
+                case "date":
+                    appendDate(output, value);
+                    break;
+                default:
+                    output.append(value);
+                    break;
             }
-            return formatWithCommas(scaled) + suffix;
         }
     }
 
-    private static String formatWithCommas(Object number) {
-        if (number instanceof Integer) {
-            int n = (Integer) number;
-            return String.format(Locale.ROOT, "%,d", n);
-        } else if (number instanceof Long) {
-            long n = (Long) number;
-            return String.format(Locale.ROOT, "%,d", n);
-        } else if (number instanceof Double) {
-            double n = (Double) number;
-            return String.format(Locale.ROOT, "%,f", n).replaceAll("0+$", "").replaceAll("\\.$", "");
+    private static void appendSpacer(StringBuilder output, long value, String format) {
+        int end = specEnd(format);
+        int decimals = clampDecimals(parseInt(format, 7, end, 0));
+        if (decimals == 0) {
+            appendGrouped(output, value);
+            return;
         }
-        return number.toString();
+        long divisor = POW10[decimals];
+        long abs = Math.abs(value);
+        if (value < 0) {
+            output.append('-');
+        }
+        appendGrouped(output, abs / divisor);
+        appendFraction(output, abs % divisor, decimals, end == format.length());
     }
 
+    private static void appendDecimal(StringBuilder output, long value, String format, boolean percent) {
+        int end = specEnd(format);
+        int decimals = clampDecimals(parseInt(format, 8, end, percent ? 0 : 2));
+        long divisor = POW10[decimals];
+        long abs = Math.abs(value);
+        if (value < 0) {
+            output.append('-');
+        }
+        output.append(abs / divisor);
+        // Percent values never trim trailing zeros: the previous implementation trimmed with
+        // the regex "0+$", which cannot match before the trailing '%'. Preserved for compatibility.
+        appendFraction(output, abs % divisor, decimals, !percent && end == format.length());
+        if (percent) {
+            output.append('%');
+        }
+    }
+
+    /**
+     * Appends '.' followed by {@code fraction} zero-padded to {@code decimals} digits.
+     */
+    private static void appendFraction(StringBuilder output, long fraction, int decimals, boolean trimZeros) {
+        char[] digits = new char[decimals];
+        for (int i = decimals - 1; i >= 0; i--) {
+            digits[i] = (char) ('0' + fraction % 10);
+            fraction /= 10;
+        }
+        int len = decimals;
+        if (trimZeros) {
+            while (len > 0 && digits[len - 1] == '0') {
+                len--;
+            }
+        }
+        if (len > 0) {
+            output.append('.').append(digits, 0, len);
+        }
+    }
+
+    private static void appendZeropad(StringBuilder output, long value, String format) {
+        int width = parseInt(format, 8, format.length(), 3);
+        if (value < 0) {
+            output.append(value);
+            return;
+        }
+        String digits = Long.toString(value);
+        for (int i = digits.length(); i < width; i++) {
+            output.append('0');
+        }
+        output.append(digits);
+    }
+
+    private static void appendDate(StringBuilder output, long value) {
+        if (value < 0 || value >= 364868) {
+            output.append('-');
+            return;
+        }
+        LocalDate date = BASE_DATE.plusDays(value + 11745);
+        output.append(date.getDayOfMonth())
+            .append('-')
+            .append(MONTHS[date.getMonthValue() - 1])
+            .append('-')
+            .append(date.getYear());
+    }
+
+    private static void appendScale(StringBuilder output, long value, String format) {
+        int end = specEnd(format);
+        boolean trimZeros = end == format.length();
+
+        int width;
+        int decimals;
+        int sep = format.indexOf('_', 6);
+        if (sep == -1 || sep >= end) {
+            width = parseInt(format, 6, end, 0);
+            decimals = 0;
+        } else {
+            width = parseInt(format, 6, sep, 0);
+            decimals = clampDecimals(parseInt(format, sep + 1, end, 0));
+        }
+
+        long abs = Math.abs(value);
+        if (digitCount(abs) > width) {
+            if (abs >= 100 && digitCount(abs / 1_000) <= width) {
+                appendScaled(output, value, 1_000, 'K', decimals, trimZeros);
+                return;
+            }
+            if (abs >= 100_000 && digitCount(abs / 1_000_000) <= width) {
+                appendScaled(output, value, 1_000_000, 'M', decimals, trimZeros);
+                return;
+            }
+            if (abs >= 100_000_000 && digitCount(abs / 1_000_000_000L) <= width) {
+                appendScaled(output, value, 1_000_000_000L, 'B', decimals, trimZeros);
+                return;
+            }
+        }
+        appendGrouped(output, value);
+    }
+
+    private static void appendScaled(StringBuilder output, long value, long divisor, char suffix, int decimals, boolean trimZeros) {
+        if (value < 0) {
+            output.append('-');
+        }
+        long scaled = Math.abs(value / divisor);
+        if (decimals <= 0) {
+            appendGrouped(output, scaled);
+        } else {
+            output.append(scaled);
+            // Extract fractional digits one at a time to avoid overflow-prone scaling arithmetic.
+            long remainder = Math.abs(value % divisor);
+            char[] digits = new char[decimals];
+            for (int i = 0; i < decimals; i++) {
+                remainder *= 10;
+                digits[i] = (char) ('0' + remainder / divisor);
+                remainder %= divisor;
+            }
+            int len = decimals;
+            if (trimZeros) {
+                while (len > 0 && digits[len - 1] == '0') {
+                    len--;
+                }
+            }
+            if (len > 0) {
+                output.append('.').append(digits, 0, len);
+            }
+        }
+        output.append(suffix);
+    }
+
+    /**
+     * Appends {@code value} with thousands separators, e.g. {@code 1,234,567}.
+     */
+    private static void appendGrouped(StringBuilder output, long value) {
+        String digits = Long.toString(value);
+        int len = digits.length();
+        int start = digits.charAt(0) == '-' ? 1 : 0;
+        if (start == 1) {
+            output.append('-');
+        }
+        for (int i = start; i < len; i++) {
+            if (i > start && (len - i) % 3 == 0) {
+                output.append(',');
+            }
+            output.append(digits.charAt(i));
+        }
+    }
+
+    private static int digitCount(long value) {
+        int digits = 1;
+        while (value >= 10) {
+            value /= 10;
+            digits++;
+        }
+        return digits;
+    }
+
+    /**
+     * Index just past the numeric spec, excluding a trailing {@code _z} (keep-zeros) modifier.
+     */
+    private static int specEnd(String format) {
+        int len = format.length();
+        return len >= 2 && format.charAt(len - 2) == '_' && format.charAt(len - 1) == 'z' ? len - 2 : len;
+    }
+
+    private static int parseInt(String format, int start, int end, int fallback) {
+        if (start >= end) {
+            return fallback;
+        }
+        int i = start;
+        boolean negative = false;
+        char first = format.charAt(i);
+        if (first == '-' || first == '+') {
+            negative = first == '-';
+            i++;
+            if (i >= end) {
+                return fallback;
+            }
+        }
+        long result = 0;
+        for (; i < end; i++) {
+            char c = format.charAt(i);
+            if (c < '0' || c > '9') {
+                return fallback;
+            }
+            result = result * 10 + (c - '0');
+            if (result > Integer.MAX_VALUE) {
+                return fallback;
+            }
+        }
+        return negative ? (int) -result : (int) result;
+    }
+
+    private static int clampDecimals(int decimals) {
+        return Math.max(0, Math.min(18, decimals));
+    }
+
+    // Non-integral values never occur in the int/long tag processors; retain the legacy
+    // floating-point behaviour for them (including truncation via longValue() for scale/spacer_N).
+    private static String formatFloatingPoint(Number value, String format) {
+        if (format.startsWith("scale_") || format.startsWith("spacer_")) {
+            return format(value.longValue(), format);
+        }
+        if (format.startsWith("decimal_")) {
+            int end = specEnd(format);
+            int decimals = parseInt(format, 8, end, 2);
+            String formatted = String.format(Locale.ROOT, "%." + decimals + "f", value.doubleValue() / Math.pow(10, decimals));
+            return end == format.length() ? trimTrailingZeros(formatted) : formatted;
+        }
+        if (format.startsWith("percent_")) {
+            int decimals = parseInt(format, 8, specEnd(format), 0);
+            return String.format(Locale.ROOT, "%." + decimals + "f%%", value.doubleValue() / Math.pow(10, decimals));
+        }
+        switch (format) {
+            case "spacer":
+                return trimTrailingZeros(String.format(Locale.ROOT, "%,f", value.doubleValue()));
+            case "percent":
+                return String.format(Locale.ROOT, "%.0f%%", value.doubleValue());
+            case "date":
+                return "-";
+            default:
+                return value.toString();
+        }
+    }
+
+    private static String trimTrailingZeros(String text) {
+        int end = text.length();
+        while (end > 0 && text.charAt(end - 1) == '0') {
+            end--;
+        }
+        if (end > 0 && text.charAt(end - 1) == '.') {
+            end--;
+        }
+        return end == text.length() ? text : text.substring(0, end);
+    }
 }

@@ -3,48 +3,43 @@ package dinkplugin.util.text.processor;
 import dinkplugin.util.text.ExpansionUtil;
 import dinkplugin.util.text.ExpansionContext;
 
-import java.util.ArrayList;
-import java.util.List;
 import java.util.Objects;
-import java.util.function.UnaryOperator;
 
 public class CondTagProcessor implements TagProcessor {
     @Override
     public boolean accepts(String tag) {
-        return tag.startsWith("cond");
+        return tag.startsWith("cond,");
     }
 
     @Override
-    public void process(String tag, StringBuilder output, ExpansionContext context, UnaryOperator<String> recursiveExpansion) {
+    public void process(String tag, StringBuilder output, ExpansionContext context, RecursiveExpander recursiveExpansion) {
         // tag format: "cond,expression,then,else"
-        // skip "cond," prefix
-        String argsText = tag.substring(5); // "cond,".length() = 5
-        String[] args = ExpansionUtil.splitArgs(argsText);
+        String[] args = ExpansionUtil.splitArgs(tag.substring(5)); // skip "cond," prefix
         if (args.length != 3) {
             return;
         }
 
         Boolean result = evaluateCondition(args[0].trim(), context);
-        String choice = Boolean.TRUE.equals(result) ? args[1] : args[2];
-        output.append(recursiveExpansion.apply(choice));
+        recursiveExpansion.expand(Boolean.TRUE.equals(result) ? args[1] : args[2], output);
     }
 
     private Boolean evaluateCondition(String expression, ExpansionContext context) {
         if (expression.startsWith("bool")) {
-            String[] sides = splitComparison(expression);
-            if (sides.length == 1) {
+            int opStart = findOperator(expression, 0);
+            if (opStart == -1) {
                 return context.getBool(expression);
             }
-            Boolean left = context.getBool(sides[0].trim());
-            Boolean right = context.getBool(sides[1].trim());
-            String op = getOperator(expression, sides);
-            if ("=".equals(op)) {
-                return Objects.equals(left, right);
+            int opEnd = operatorEnd(expression, opStart);
+            Boolean left = context.getBool(expression.substring(0, opStart).trim());
+            Boolean right = context.getBool(expression.substring(opEnd).trim());
+            switch (expression.substring(opStart, opEnd)) {
+                case "=":
+                    return Objects.equals(left, right);
+                case "!":
+                    return !Objects.equals(left, right);
+                default:
+                    return null;
             }
-            if ("!".equals(op)) {
-                return !Objects.equals(left, right);
-            }
-            return null;
         }
 
         if (expression.startsWith("!")) {
@@ -57,19 +52,20 @@ public class CondTagProcessor implements TagProcessor {
             return value != null && !value.isEmpty();
         }
 
-        String[] sides = splitComparison(expression);
-        if (sides.length != 2) {
+        int opStart = findOperator(expression, 0);
+        if (opStart == -1) {
+            return false;
+        }
+        int opEnd = operatorEnd(expression, opStart);
+        if (findOperator(expression, opEnd) != -1) {
+            // chained comparisons are not supported
             return false;
         }
 
-        String leftName = sides[0].trim();
-        String rightName = sides[1].trim();
-        String op = getOperator(expression, sides);
+        long left = getNumericValue(expression.substring(0, opStart).trim(), context);
+        long right = getNumericValue(expression.substring(opEnd).trim(), context);
 
-        long left = getNumericValue(leftName, context);
-        long right = getNumericValue(rightName, context);
-
-        switch (op) {
+        switch (expression.substring(opStart, opEnd)) {
             case "=":
                 return left == right;
             case "!":
@@ -102,48 +98,48 @@ public class CondTagProcessor implements TagProcessor {
         }
     }
 
-    private String[] splitComparison(String expression) {
-        List<String> parts = new ArrayList<>();
-        int start = 0;
-
-        for (int i = 0; i < expression.length(); i++) {
+    /**
+     * Returns the index of the first valid comparison operator ({@code =}, {@code !}, {@code <},
+     * {@code >}, {@code <=}, {@code >=}, {@code !=} or {@code ==}) at or after {@code from},
+     * or {@code -1} if there is none. An operator run that is not valid (e.g. {@code >==})
+     * does not match; scanning resumes one character later, mirroring the previous behavior.
+     */
+    private static int findOperator(String expression, int from) {
+        for (int i = from; i < expression.length(); i++) {
             char c = expression.charAt(i);
-            if (c == '<' || c == '>' || c == '=' || c == '!') {
-                StringBuilder op = new StringBuilder(String.valueOf(c));
-                int j = i + 1;
-                while (j < expression.length()
-                    && (expression.charAt(j) == '<' || expression.charAt(j) == '>' || expression.charAt(j) == '=')) {
-                    op.append(expression.charAt(j));
-                    j++;
-                }
-                String opStr = op.toString();
-                // Split on multi-char operators (>=, <=, !=, ==) OR single-char operators (=, <, >, !)
-                // but only if they form a valid comparison operator
-                boolean isMultiChar = opStr.equals(">=") || opStr.equals("<=") || opStr.equals("!=") || opStr.equals("==");
-                boolean isSingleChar = opStr.equals("=") || opStr.equals("<") || opStr.equals(">") || opStr.equals("!");
-                if (isMultiChar || (isSingleChar && (i > start || opStr.equals("!")))) {
-                    parts.add(expression.substring(start, i));
-                    start = j;
-                    i = j - 1;
-                }
+            if (c != '<' && c != '>' && c != '=' && c != '!') {
+                continue;
+            }
+            int end = operatorEnd(expression, i);
+            if (isValidOperator(expression, i, end) && (i > 0 || c == '!')) {
+                return i;
             }
         }
-        parts.add(expression.substring(start));
-        return parts.toArray(new String[0]);
+        return -1;
     }
 
-    private String getOperator(String expression, String[] sides) {
-        if (sides.length < 2) {
-            return "";
+    private static int operatorEnd(String expression, int start) {
+        int end = start + 1;
+        while (end < expression.length()) {
+            char c = expression.charAt(end);
+            if (c != '<' && c != '>' && c != '=') {
+                break;
+            }
+            end++;
         }
-        int opStart = sides[0].length();
-        int opEnd = expression.length() - sides[1].length();
-        String op = expression.substring(opStart, opEnd);
-        // Handle multi-character operators
-        if (op.equals(">=") || op.equals("<=") || op.equals("!=") || op.equals("==")) {
-            return op;
+        return end;
+    }
+
+    private static boolean isValidOperator(String expression, int start, int end) {
+        int len = end - start;
+        if (len == 1) {
+            return true;
         }
-        // For single char operators, return the last char (in case of stray chars)
-        return op.substring(op.length() - 1);
+        if (len != 2) {
+            return false;
+        }
+        char first = expression.charAt(start);
+        char second = expression.charAt(start + 1);
+        return second == '=' && (first == '<' || first == '>' || first == '!' || first == '=');
     }
 }

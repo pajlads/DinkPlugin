@@ -18,6 +18,10 @@ public class ExpansionUtil {
         ChatMessageType.CLAN_CHAT, ChatMessageType.CLAN_GUEST_CHAT, ChatMessageType.CLAN_GIM_CHAT
     ));
 
+    /**
+     * Splits comma-separated tag arguments, honoring double quotes and
+     * backslash-escaped commas/quotes. Returned arguments are unquoted.
+     */
     public static String[] splitArgs(String text) {
         List<String> args = new ArrayList<>();
         int start = 0;
@@ -28,12 +32,16 @@ public class ExpansionUtil {
             if (c == '"' && (i == 0 || text.charAt(i - 1) != '\\')) {
                 inQuote = !inQuote;
             } else if (c == ',' && !inQuote && (i == 0 || text.charAt(i - 1) != '\\')) {
-                args.add(unquote(text.substring(start, i).replace("\\,", ",")));
+                args.add(splitArg(text, start, i));
                 start = i + 1;
             }
         }
-        args.add(unquote(text.substring(start).replace("\\,", ",")));
+        args.add(splitArg(text, start, text.length()));
         return args.toArray(new String[0]);
+    }
+
+    private static String splitArg(String text, int start, int end) {
+        return unquote(text.substring(start, end).replace("\\,", ","));
     }
 
     public static String unquote(String value) {

@@ -3,8 +3,6 @@ package dinkplugin.util.text.processor;
 import dinkplugin.util.text.ChatMarkupFormats;
 import dinkplugin.util.text.ExpansionContext;
 
-import java.util.function.UnaryOperator;
-
 public class LongTagProcessor implements TagProcessor {
     @Override
     public boolean accepts(String tag) {
@@ -12,28 +10,27 @@ public class LongTagProcessor implements TagProcessor {
     }
 
     @Override
-    public void process(String tag, StringBuilder output, ExpansionContext context, UnaryOperator<String> recursiveExpansion) {
+    public void process(String tag, StringBuilder output, ExpansionContext context, RecursiveExpander recursiveExpansion) {
         int eqIdx = tag.indexOf('=');
-        if (eqIdx == -1) {
-            int colonIdx = tag.indexOf(':');
-            if (colonIdx == -1) {
-                // full name like "long_0"
-                long value = context.getLong(tag) != null ? context.getLong(tag) : -1L;
-                output.append(ChatMarkupFormats.format(value, "spacer"));
-            } else {
-                String name = tag.substring(0, colonIdx); // full name like "long_0"
-                String format = tag.substring(colonIdx + 1);
-                long value = context.getLong(name) != null ? context.getLong(name) : -1L;
-                output.append(ChatMarkupFormats.format(value, format));
-            }
-        } else {
+        if (eqIdx != -1) {
+            // assignment, e.g. "long_0=987654321"
             String name = tag.substring(0, eqIdx);
-            String valueStr = tag.substring(eqIdx + 1);
             try {
-                context.setLong(name, Long.parseLong(valueStr));
+                context.setLong(name, Long.parseLong(tag.substring(eqIdx + 1)));
             } catch (NumberFormatException e) {
                 context.setLong(name, 0L);
             }
+            return;
+        }
+
+        int colonIdx = tag.indexOf(':');
+        String name = colonIdx == -1 ? tag : tag.substring(0, colonIdx);
+        Long stored = context.getLong(name);
+        long value = stored != null ? stored : -1L;
+        if (colonIdx == -1) {
+            ChatMarkupFormats.appendFormat(output, value, "spacer");
+        } else {
+            ChatMarkupFormats.appendFormat(output, value, tag.substring(colonIdx + 1));
         }
     }
 }
