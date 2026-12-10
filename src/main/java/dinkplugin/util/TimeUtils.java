@@ -2,12 +2,11 @@ package dinkplugin.util;
 
 import lombok.experimental.UtilityClass;
 import net.runelite.api.Client;
-import net.runelite.api.annotations.Varbit;
+import net.runelite.api.gameval.VarbitID;
 import org.apache.commons.lang3.ObjectUtils;
 import org.apache.commons.lang3.StringUtils;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
-import org.jetbrains.annotations.VisibleForTesting;
 
 import java.time.Duration;
 import java.time.LocalTime;
@@ -25,11 +24,8 @@ public class TimeUtils {
 
     private final Pattern TIME_PATTERN = Pattern.compile("\\b(?:(?<hours>\\d+):)?(?<minutes>\\d+):(?<seconds>\\d{2})(?:\\.(?<fractional>\\d{2}))?\\b");
 
-    @VisibleForTesting
-    public final @Varbit int ENABLE_PRECISE_TIMING = 11866;
-
     public boolean isPreciseTiming(@NotNull Client client) {
-        return client.getVarbitValue(ENABLE_PRECISE_TIMING) > 0;
+        return client.getVarbitValue(VarbitID.OPTION_PRECISE_TIMING) > 0;
     }
 
     @NotNull
