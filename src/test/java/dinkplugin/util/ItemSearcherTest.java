@@ -32,7 +32,7 @@ class ItemSearcherTest extends MockedTestBase {
         verify(itemSearcher, timeout(30_000).atLeastOnce()).populate(any(), any());
 
         // Ensure correct item mappings are populated
-        assertEquals(ItemID.JAR_OF_MIASMA, itemSearcher.findItemId("Jar of miasma"));
+        assertEquals(ItemID.JAR_OF_MIASMA, itemSearcher.findItemId("Jar of Miasma"));
         assertEquals(ItemID.ABYSSALSIRE_UNSIRED, itemSearcher.findItemId("Unsired"));
 
         assertEquals(ItemID.POH_ALCHEMICAL_HYDRA_HEAD, itemSearcher.findItemId("Alchemical hydra heads"));
@@ -44,10 +44,10 @@ class ItemSearcherTest extends MockedTestBase {
         assertEquals(ItemID.DRAGON_2H_SWORD, itemSearcher.findItemId("Dragon 2h sword"));
         assertEquals(ItemID.DRAGON_PLATELEGS_KIT, itemSearcher.findItemId("Dragon legs/skirt ornament kit"));
 
-        assertEquals(ItemID.PRIMEPET, itemSearcher.findItemId("Pet dagannoth prime"));
-        assertEquals(ItemID.ZAMORAKPET, itemSearcher.findItemId("Pet k'ril tsutsaroth"));
+        assertEquals(ItemID.PRIMEPET, itemSearcher.findItemId("Pet Dagannoth Prime"));
+        assertEquals(ItemID.ZAMORAKPET, itemSearcher.findItemId("Pet K'ril Tsutsaroth"));
         assertEquals(ItemID.HELL_PET, itemSearcher.findItemId("Hellpuppy"));
-        assertEquals(ItemID.MOLEPET, itemSearcher.findItemId("Baby mole"));
+        assertEquals(ItemID.MOLEPET, itemSearcher.findItemId("Baby Mole"));
         assertEquals(ItemID.SCORPIA_PET, itemSearcher.findItemId("Scorpia's offspring"));
         assertEquals(ItemID.VETION_PET, itemSearcher.findItemId("Vet'ion jr."));
 
@@ -55,8 +55,8 @@ class ItemSearcherTest extends MockedTestBase {
 
         assertEquals(ItemID.DAGANOTH_CAVE_MAGIC_SHORTBOW, itemSearcher.findItemId("Seercull"));
 
-        assertEquals(ItemID.JAD_PET, itemSearcher.findItemId("Tzrek-jad"));
-        assertEquals(ItemID.INFERNOPET, itemSearcher.findItemId("Jal-nib-rek"));
+        assertEquals(ItemID.JAD_PET, itemSearcher.findItemId("TzRek-Jad"));
+        assertEquals(ItemID.INFERNOPET, itemSearcher.findItemId("Jal-Nib-Rek"));
         assertEquals(ItemID.TZHAAR_SPIKESHIELD, itemSearcher.findItemId("Toktz-ket-xil"));
 
         assertEquals(ItemID.PRIF_WEAPON_SEED_ENHANCED, itemSearcher.findItemId("Enhanced crystal weapon seed"));
@@ -69,27 +69,27 @@ class ItemSearcherTest extends MockedTestBase {
 
         assertEquals(ItemID.HOSDUN_EGG_SAC_FULL, itemSearcher.findItemId("Giant egg sac(full)"));
 
-        assertEquals(ItemID.TOME_OF_WATER_UNCHARGED, itemSearcher.findItemId("Tome of water (empty)"));
+        assertEquals(ItemID.TOME_OF_WATER_UNCHARGED, itemSearcher.findItemId("Tome of Water (empty)"));
 
         assertEquals(ItemID.TELEPORTSCROLL_ZULANDRA, itemSearcher.findItemId("Zul-andra teleport"));
 
-        assertEquals(ItemID.SCYTHE_OF_VITUR_UNCHARGED, itemSearcher.findItemId("Scythe of vitur (uncharged)"));
+        assertEquals(ItemID.SCYTHE_OF_VITUR_UNCHARGED, itemSearcher.findItemId("Scythe of Vitur (uncharged)"));
 
         assertEquals(ItemID.ELIDINIS_WARD, itemSearcher.findItemId("Elidinis' ward"));
 
         assertEquals(ItemID.ICTHLARINS_SHROUD_2, itemSearcher.findItemId("Icthlarin's shroud (tier 2)"));
 
-        assertEquals(ItemID.BREACH_OF_THE_SCARAB, itemSearcher.findItemId("Breach of the scarab"));
+        assertEquals(ItemID.BREACH_OF_THE_SCARAB, itemSearcher.findItemId("Breach of the Scarab"));
 
         assertEquals(ItemID.ELIDINIS_WARD_ORNAMENT_KIT, itemSearcher.findItemId("Menaphite ornament kit"));
 
         assertEquals(ItemID.AMULET_OF_DEFENCE_T, itemSearcher.findItemId("Amulet of defence (t)"));
 
-        assertEquals(ItemID.RUNE_SCIMITAR_ORNAMENT_KIT_SARADOMIN, itemSearcher.findItemId("Rune scimitar ornament kit (saradomin)"));
+        assertEquals(ItemID.RUNE_SCIMITAR_ORNAMENT_KIT_SARADOMIN, itemSearcher.findItemId("Rune scimitar ornament kit (Saradomin)"));
 
         assertEquals(ItemID.BLACK_PLATEBODY_H2, itemSearcher.findItemId("Black platebody (h2)"));
 
-        assertEquals(ItemID.RING_OF_3RD_AGE, itemSearcher.findItemId("Ring of 3rd age"));
+        assertEquals(ItemID.RING_OF_3RD_AGE, itemSearcher.findItemId("Ring of 3rd Age"));
 
         assertEquals(ItemID.TZHAAR_CAPE_OBSIDIAN_R, itemSearcher.findItemId("Obsidian cape (r)"));
 

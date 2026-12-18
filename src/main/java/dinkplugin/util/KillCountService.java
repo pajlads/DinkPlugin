@@ -4,15 +4,22 @@ import com.google.common.cache.Cache;
 import com.google.common.cache.CacheBuilder;
 import com.google.gson.Gson;
 import com.google.gson.JsonSyntaxException;
+import dinkplugin.DinkPluginConfig;
+import dinkplugin.SettingsManager;
 import dinkplugin.notifiers.ClueNotifier;
 import dinkplugin.notifiers.KillCountNotifier;
 import lombok.Getter;
 import lombok.extern.slf4j.Slf4j;
+import net.runelite.api.Client;
 import net.runelite.api.NPC;
+import net.runelite.api.events.WidgetLoaded;
+import net.runelite.api.gameval.InterfaceID;
 import net.runelite.api.gameval.NpcID;
+import net.runelite.client.callback.ClientThread;
 import net.runelite.client.config.ConfigManager;
 import net.runelite.client.events.NpcLootReceived;
 import net.runelite.client.events.PlayerLootReceived;
+import net.runelite.client.events.ServerNpcLoot;
 import net.runelite.client.game.ItemStack;
 import net.runelite.client.plugins.chatcommands.ChatCommandsPlugin;
 import net.runelite.client.plugins.loottracker.LootReceived;
@@ -39,12 +46,13 @@ import java.util.function.Predicate;
 @Singleton
 public class KillCountService {
 
-    public static final String GAUNTLET_NAME = "Gauntlet", GAUNTLET_BOSS = "Crystalline Hunllef";
+    public static final String GAUNTLET_NAME = "Gauntlet", GAUNTLET_BOSS = "Crystalline Hunllef", THE_GAUNTLET = "The Gauntlet";
     public static final String CG_NAME = "Corrupted Gauntlet", CG_BOSS = "Corrupted Hunllef";
     public static final String HERBIBOAR = "Herbiboar";
     public static final String TOA = "Tombs of Amascut";
     public static final String TOB = "Theatre of Blood";
     public static final String COX = "Chambers of Xeric";
+    public static final String TFA = "Fractured Archive";
 
     private static final String RL_CHAT_CMD_PLUGIN_NAME = ChatCommandsPlugin.class.getSimpleName().toLowerCase();
     private static final String RL_LOOT_PLUGIN_NAME = LootTrackerPlugin.class.getSimpleName().toLowerCase();
@@ -55,10 +63,20 @@ public class KillCountService {
         NpcID.WHISPERER, NpcID.WHISPERER_MELEE, NpcID.WHISPERER_QUEST, NpcID.WHISPERER_MELEE_QUEST,
         NpcID.ARAXXOR, NpcID.ARAXXOR_DEAD, NpcID.RT_FIRE_QUEEN_INACTIVE, NpcID.RT_ICE_KING_INACTIVE
     );
-    public static final Set<String> SPECIAL_LOOT_NPC_NAMES = Set.of("The Whisperer", "Araxxor", "Branda the Fire Queen", "Eldric the Ice King");
+    public static final Set<String> SPECIAL_LOOT_NPC_NAMES = Set.of("The Whisperer", "Araxxor",
+        "Branda the Fire Queen", "Eldric the Ice King", GAUNTLET_BOSS, CG_BOSS);
 
     @Inject
     private ConfigManager configManager;
+
+    @Inject
+    private DinkPluginConfig config;
+
+    @Inject
+    private Client client;
+
+    @Inject
+    private ClientThread clientThread;
 
     @Inject
     private Gson gson;
@@ -81,6 +99,10 @@ public class KillCountService {
     public void reset() {
         this.lastDrop = null;
         this.killCounts.invalidateAll();
+    }
+
+    public void onServerNpcLoot(ServerNpcLoot event) {
+        this.incrementKills(LootRecordType.NPC, event.getComposition().getName(), event.getItems());
     }
 
     public void onNpcKill(NpcLootReceived event) {
@@ -153,15 +175,15 @@ public class KillCountService {
         }
 
         // update cached KC via boss chat message with robustness for chat event coming before OR after the loot event
-        KillCountNotifier.parseBoss(message).ifPresent(pair -> {
-            String boss = pair.getKey();
-            Integer kc = pair.getValue();
+        KillCountNotifier.parseBoss(message).ifPresent(triple -> {
+            String boss = triple.getLeft();
+            Integer kc = triple.getRight();
 
             // Update cache. We store kc - 1 since onNpcLootReceived will increment; kc - 1 + 1 == kc
             String cacheKey = getCacheKey(LootRecordType.UNKNOWN, boss);
             killCounts.asMap().merge(cacheKey, kc - 1, Math::max);
 
-            if (boss.equals("Araxxor") || boss.equals(GAUNTLET_BOSS) || boss.equals(CG_BOSS) || boss.startsWith(TOA) || boss.startsWith(TOB) || boss.startsWith(COX)) {
+            if (boss.equals("Araxxor") || boss.equals(GAUNTLET_BOSS) || boss.equals(CG_BOSS) || boss.startsWith(TOA) || boss.startsWith(TOB) || boss.startsWith(COX) || boss.equals(TFA)) {
                 // populate lastDrop to workaround loot tracking quirks
                 this.lastDrop = new Drop(boss, LootRecordType.EVENT, Collections.emptyList());
 
@@ -181,9 +203,17 @@ public class KillCountService {
         });
     }
 
+    public void onWidget(WidgetLoaded event) {
+        if (event.getGroupId() == InterfaceID.KILL_LOG && config.useSlayerWidgetKc()) {
+            clientThread.invokeAtTickEnd(this::handleSlayerLog);
+        }
+    }
+
     public String getStandardizedSource(LootReceived event) {
-        if (isCorruptedGauntlet(event)) {
-            return KillCountService.CG_NAME;
+        if (GAUNTLET_BOSS.equals(event.getName())) {
+            return THE_GAUNTLET;
+        } else if (CG_BOSS.equals(event.getName())) {
+            return CG_NAME;
         } else if (lastDrop != null && shouldUseChatName(event)) {
             return lastDrop.getSource(); // distinguish entry/expert/challenge modes
         }
@@ -192,20 +222,10 @@ public class KillCountService {
 
     private boolean shouldUseChatName(LootReceived event) {
         assert lastDrop != null;
+        if (event.getType() != LootRecordType.EVENT) return false;
         String lastSource = lastDrop.getSource();
         Predicate<String> coincides = source -> source.equals(event.getName()) && lastSource.startsWith(source);
         return coincides.test(TOA) || coincides.test(TOB) || coincides.test(COX);
-    }
-
-    /**
-     * @param event a loot received event that was just fired
-     * @return whether the event represents corrupted gauntlet
-     * @apiNote Useful to distinguish normal vs. corrupted gauntlet since the base loot tracker plugin does not,
-     * which was <a href="https://github.com/pajlads/DinkPlugin/issues/469">reported</a> to our issue tracker.
-     */
-    private boolean isCorruptedGauntlet(LootReceived event) {
-        return event.getType() == LootRecordType.EVENT && lastDrop != null && "The Gauntlet".equals(event.getName())
-            && (CG_NAME.equals(lastDrop.getSource()) || CG_BOSS.equals(lastDrop.getSource()));
     }
 
     @Nullable
@@ -230,7 +250,7 @@ public class KillCountService {
 
     private void incrementKills(@NotNull LootRecordType type, @NotNull String sourceName, @NotNull Collection<ItemStack> items) {
         String cacheKey = getCacheKey(type, sourceName);
-        killCounts.asMap().compute(cacheKey, (key, cachedKc) -> {
+        Integer newKc = killCounts.asMap().compute(cacheKey, (key, cachedKc) -> {
             if (cachedKc != null) {
                 // increment kill count
                 return cachedKc + 1;
@@ -242,6 +262,10 @@ public class KillCountService {
             }
         });
         this.lastDrop = new Drop(sourceName, type, items);
+
+        if (newKc != null && type == LootRecordType.NPC && getSlayerKc(sourceName) != null) {
+            setSlayerKc(sourceName, newKc);
+        }
     }
 
     /**
@@ -259,12 +283,23 @@ public class KillCountService {
             }
         }
 
+        Integer slayerKc = type == LootRecordType.NPC ? getSlayerKc(sourceName) : null;
         SerializedLoot lootRecord = getLootTrackerRecord(type, sourceName);
-        return lootRecord != null ? lootRecord.getKills() : null;
+        if (lootRecord != null) {
+            if (slayerKc != null) {
+                return Math.max(lootRecord.getKills(), slayerKc);
+            }
+            return lootRecord.getKills();
+        }
+        return slayerKc;
     }
 
     @Nullable
     public SerializedLoot getLootTrackerRecord(@NotNull LootRecordType type, @NotNull String sourceName) {
+        if (type == LootRecordType.EVENT && "Pyramid Plunder".equals(sourceName)) {
+            // ignore events that are not recorded by the base loot tracker
+            return null;
+        }
         if (ConfigUtil.isPluginDisabled(configManager, RL_LOOT_PLUGIN_NAME)) {
             // assume stored kc is useless if loot tracker plugin is disabled
             return null;
@@ -296,14 +331,71 @@ public class KillCountService {
         }
     }
 
+    private void handleSlayerLog() {
+        var title = client.getWidget(InterfaceID.KillLog.INTERFACE_TITLE);
+        if (title == null || !"Slayer Kill Log".equals(title.getText())) {
+            return;
+        }
+
+        var monsters = client.getWidget(InterfaceID.KillLog.NAME);
+        var counts = client.getWidget(InterfaceID.KillLog.KILL);
+        if (monsters == null || counts == null) {
+            return;
+        }
+
+        var mobs = monsters.getChildren();
+        var kills = counts.getChildren();
+        if (mobs == null || kills == null) {
+            return;
+        }
+
+        final int n = Math.min(mobs.length, kills.length);
+        for (int i = 0; i < n; i++) {
+            var mob = mobs[i].getText().replace(":", "");
+            var count = kills[i].getText().replace(",", "");
+
+            int kc;
+            try {
+                kc = Integer.parseInt(count);
+            } catch (NumberFormatException e) {
+                if (count.startsWith("Lots")) {
+                    kc = 65_535;
+
+                    // avoid overwriting a higher kc
+                    Integer oldKc = getSlayerKc(mob);
+                    if (oldKc != null && oldKc >= kc) {
+                        continue;
+                    }
+                } else {
+                    log.debug("Failed to parse slayer log entry for mob '{}' with kc '{}'", mob, count);
+                    continue;
+                }
+            }
+
+            setSlayerKc(mob, kc);
+        }
+    }
+
+    private void setSlayerKc(String mob, int kc) {
+        if (kc <= 0) return;
+        configManager.setRSProfileConfiguration(SettingsManager.CONFIG_GROUP, "kc_" + mob.toLowerCase(), kc);
+    }
+
+    private Integer getSlayerKc(String mob) {
+        if (!config.useSlayerWidgetKc()) return null;
+        return configManager.getRSProfileConfiguration(SettingsManager.CONFIG_GROUP, "kc_" + mob.toLowerCase(), int.class);
+    }
+
     /**
      * @param boss {@link LootReceived#getName()}
      * @return lowercase boss name that {@link ChatCommandsPlugin} uses during serialization
      */
     private static String cleanBossName(String boss) {
-        if ("The Gauntlet".equalsIgnoreCase(boss)) return "gauntlet";
+        if (THE_GAUNTLET.equalsIgnoreCase(boss) || GAUNTLET_BOSS.equals(boss)) return "gauntlet";
+        if (CG_BOSS.equals(boss)) return "corrupted gauntlet";
         if ("The Leviathan".equalsIgnoreCase(boss)) return "leviathan";
         if ("The Whisperer".equalsIgnoreCase(boss)) return "whisperer";
+        if ("The Hueycoatl".equalsIgnoreCase(boss)) return "hueycoatl";
         if (boss.startsWith("Barrows")) return "barrows chests";
         if (boss.endsWith("Hallowed Sepulchre)")) return "hallowed sepulchre";
         if (boss.endsWith("Tempoross)")) return "tempoross";
@@ -320,7 +412,7 @@ public class KillCountService {
             default:
                 // exceptions where boss name in chat message differs from npc name
                 if ("Whisperer".equals(sourceName)) return "The Whisperer";
-                if ("The Gauntlet".equals(sourceName)) return GAUNTLET_BOSS;
+                if (THE_GAUNTLET.equals(sourceName)) return GAUNTLET_BOSS;
                 if (CG_NAME.equals(sourceName)) return CG_BOSS;
 
                 return sourceName;

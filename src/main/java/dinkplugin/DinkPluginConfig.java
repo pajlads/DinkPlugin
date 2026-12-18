@@ -190,14 +190,14 @@ public interface DinkPluginConfig extends Config {
     )
     String externalSection = "External Plugin Requests";
 
-    /*
+
     @ConfigSection(
         name = "Leagues",
         description = "Settings for notifying when you complete league tasks, unlock areas, and redeem relics",
         position = 200,
         closedByDefault = true
     )
-     */
+
     String leaguesSection = "Leagues";
 
     @ConfigSection(
@@ -239,6 +239,18 @@ public interface DinkPluginConfig extends Config {
     @Units(Units.MILLISECONDS)
     default int baseRetryDelay() {
         return 2000;
+    }
+
+    @ConfigItem(
+        keyName = "networkTimeout",
+        name = "Base Network Timeout",
+        description = "The maximum number of seconds permitted to connect/read the webhook URL upon notifications",
+        position = 1002,
+        section = advancedSection
+    )
+    @Units(Units.SECONDS)
+    default int networkTimeout() {
+        return 15; // elevated from okhttp default of 10
     }
 
     @ConfigItem(
@@ -401,12 +413,29 @@ public interface DinkPluginConfig extends Config {
         description = "Thread name template to use for Discord Forum Channels<br/>" +
             "Use %TYPE% to insert the notification type<br/>" +
             "Use %MESSAGE% to insert the notification message<br/>" +
-            "Use %USERNAME% to insert the player name",
+            "Use %USERNAME% to insert the player name<br/>" +
+            "Use %WORLD% to insert the active world",
         position = 1013,
         section = advancedSection
     )
     default String threadNameTemplate() {
         return "[%TYPE%] %MESSAGE%";
+    }
+
+    @ConfigItem(
+        keyName = "screenshotFilenameTemplate",
+        name = "Screenshot Filename Template",
+        description = "Format of the screenshot filename. Discord may use this as the text in mobile notifications. " +
+            "Leave empty for default filenames.<br/>" +
+            "Use %USERNAME% to insert your username<br/>" +
+            "Use %TYPE% to insert the notification type<br/>" +
+            "Use %CLAN% to insert your clan name<br/>" +
+            "Use %WORLD% to insert the active world",
+        position = 1013,
+        section = advancedSection
+    )
+    default String screenshotFilenameTemplate() {
+        return "";
     }
 
     @ConfigItem(
@@ -511,6 +540,55 @@ public interface DinkPluginConfig extends Config {
     )
     default Set<AccountType> deniedAccountTypes() {
         return EnumSet.noneOf(AccountType.class);
+    }
+
+    @ConfigItem(
+        keyName = "useSlayerWidgetKc",
+        name = "Use Slayer Log KC",
+        description = "Whether to parse and utilize kill counts from the slayer kill log interface.<br/>" +
+            "For more accurate kc reporting, have this setting enabled and open the slayer kill log",
+        position = 1022,
+        section = advancedSection
+    )
+    default boolean useSlayerWidgetKc() {
+        return true;
+    }
+
+    @ConfigItem(
+        keyName = "customPlayerBadge",
+        name = "Custom Badge URL",
+        description = "Custom image URL to display next to player name in Discord rich embed headers.<br/>" +
+            "Leave blank to utilize the default chat badge logic.<br/>" +
+            "Warning: malformed URLs may break Discord notifications",
+        position = 1023,
+        section = advancedSection
+    )
+    default String customPlayerBadge() {
+        return "";
+    }
+
+    @ConfigItem(
+        keyName = "proxyServer",
+        name = "Proxy Server",
+        description = "HTTPS proxy server for posting notifications; must be in host:port format.<br/>" +
+            "You may need to restart the client for changes to this setting to take effect",
+        position = 1024,
+        section = advancedSection
+    )
+    default String proxyServer() {
+        return ""; // host:port
+    }
+
+    @ConfigItem(
+        keyName = "proxyAuth",
+        name = "Proxy Auth",
+        description = "Authentication for the above proxy server in user:pass format.<br/>" +
+            "You may need to restart the client for changes to this setting to take effect",
+        position = 1025,
+        section = advancedSection
+    )
+    default String proxyAuth() {
+        return ""; // user:pass
     }
 
     @ConfigItem(
@@ -737,10 +815,9 @@ public interface DinkPluginConfig extends Config {
         keyName = "leaguesWebhook",
         name = "Leagues Webhook Override",
         description = "If non-empty, Leagues messages are sent to this URL, instead of the primary URL.<br/>" +
-            "Note: this only applies to the Leagues notifier, not every notifier in a seasonal world",
+            "Note: this applies to the Leagues notifier or if 'Seasonal Policy' is set to Forward for seasonal worlds",
         position = 0,
-        section = webhookSection,
-        hidden = true
+        section = webhookSection
     )
     default String leaguesWebhook() {
         return "";
@@ -770,14 +847,27 @@ public interface DinkPluginConfig extends Config {
     }
 
     @ConfigItem(
+        keyName = "collectionDenylist",
+        name = "Item Denylist",
+        description = "Never fire notifications for these items.<br/>" +
+            "Place one item name per line (case-insensitive; asterisks are wildcards)",
+        position = 3,
+        section = collectionSection
+    )
+    default String collectionDenylist() {
+        return "Dwarf remains\n";
+    }
+
+    @ConfigItem(
         keyName = "collectionNotifMessage",
         name = "Notification Message",
         description = "The message to be sent through the webhook.<br/>" +
             "Use %USERNAME% to insert your username<br/>" +
             "Use %ITEM% to insert the item name<br/>" +
             "Use %COMPLETED% to insert the number of completed entries<br/>" +
-            "Use %TOTAL_POSSIBLE% to insert the number of possible entries",
-        position = 3,
+            "Use %TOTAL_POSSIBLE% to insert the number of possible entries<br/>" +
+            "Use %WORLD% to insert the active world",
+        position = 4,
         section = collectionSection
     )
     default String collectionNotifyMessage() {
@@ -807,12 +897,25 @@ public interface DinkPluginConfig extends Config {
     }
 
     @ConfigItem(
+        keyName = "petIncludeDuplicates",
+        name = "Include Duplicates",
+        description = "Whether to fire notifications for pets that are currently owned",
+        position = 12,
+        section = petSection
+    )
+    default boolean petIncludeDuplicates() {
+        return true;
+    }
+
+    @ConfigItem(
         keyName = "petNotifMessage",
         name = "Notification Message",
         description = "The message to be sent through the webhook.<br/>" +
             "Use %USERNAME% to insert your username<br/>" +
-            "Use %GAME_MESSAGE% to insert the game message associated with this type of pet drop",
-        position = 12,
+            "Use %GAME_MESSAGE% to insert the game message associated with this type of pet drop<br/>" +
+            "Use %PET% to insert the pet name (if known)<br/>" +
+            "Use %WORLD% to insert the active world",
+        position = 13,
         section = petSection
     )
     default String petNotifyMessage() {
@@ -888,11 +991,24 @@ public interface DinkPluginConfig extends Config {
     }
 
     @ConfigItem(
+        keyName = "levelMinScreenshotValue",
+        name = "Min Screenshot Level",
+        description = "Minimum level of the advanced skill to warrant a screenshot.<br/>" +
+            "Requires 'Send Image' to be enabled",
+        position = 26,
+        section = levelSection
+    )
+    @Range(min = 1, max = 99)
+    default int levelMinScreenshotValue() {
+        return 1;
+    }
+
+    @ConfigItem(
         keyName = "levelIntervalOverride",
         name = "Interval Override Level",
         description = "All level ups starting from this override level send a notification, disregarding the configured Notify Interval.<br/>" +
             "Disabled when set to 0",
-        position = 26,
+        position = 27,
         section = levelSection
     )
     default int levelIntervalOverride() {
@@ -923,7 +1039,8 @@ public interface DinkPluginConfig extends Config {
             "Use %USERNAME% to insert your username<br/>" +
             "Use %SKILL% to insert the levelled skill(s)<br/>" +
             "Use %TOTAL_LEVEL% to insert the updated total level<br/>" +
-            "Use %TOTAL_XP% to insert the updated overall experience",
+            "Use %TOTAL_XP% to insert the updated overall experience<br/>" +
+            "Use %WORLD% to insert the active world",
         position = 29,
         section = levelSection
     )
@@ -1059,6 +1176,19 @@ public interface DinkPluginConfig extends Config {
     }
 
     @ConfigItem(
+        keyName = "lootSourceDenylist",
+        name = "Source Denylist",
+        description = "Never fire notifications for these loot sources, despite value or rarity settings.<br/>" +
+            "Place one NPC/source name per line (case-insensitive).<br/>" +
+            "Does <i>not</i> apply to player names for PK loot",
+        position = 37,
+        section = lootSection
+    )
+    default String lootSourceDenylist() {
+        return "Einar\n";
+    }
+
+    @ConfigItem(
         keyName = "lootRarityThreshold",
         name = "Rarity Override (1 in X)",
         description = "Fires notifications for sufficiently rare drops, despite the 'Min Loot value' threshold.<br/>" +
@@ -1091,7 +1221,9 @@ public interface DinkPluginConfig extends Config {
         description = "The message to be sent through the webhook.<br/>" +
             "Use %USERNAME% to insert your username<br/>" +
             "Use %LOOT% to insert the loot<br/>" +
-            "Use %SOURCE% to show the source of the loot",
+            "Use %SOURCE% to show the source of the loot<br/>" +
+            "Use %COUNT% to insert the associated kill count (unnecessary if rich embeds are enabled)<br/>" +
+            "Use %WORLD% to insert the active world",
         position = 40,
         section = lootSection
     )
@@ -1186,7 +1318,8 @@ public interface DinkPluginConfig extends Config {
         name = "Notification Message",
         description = "The message to be sent through the webhook.<br/>" +
             "Use %USERNAME% to insert your username<br/>" +
-            "Use %VALUELOST% to insert the GE value of the stuff you lost",
+            "Use %VALUELOST% to insert the GE value of the stuff you lost<br/>" +
+            "Use %WORLD% to insert the active world",
         position = 47,
         section = deathSection
     )
@@ -1211,7 +1344,8 @@ public interface DinkPluginConfig extends Config {
         description = "The message to be sent through the webhook.<br/>" +
             "Use %PKER% to insert the killer<br/>" +
             "Use %USERNAME% to insert your username<br/>" +
-            "Use %VALUELOST% to insert the GE value of the stuff you lost",
+            "Use %VALUELOST% to insert the GE value of the stuff you lost<br/>" +
+            "Use %WORLD% to insert the active world",
         position = 49,
         section = deathSection
     )
@@ -1259,7 +1393,8 @@ public interface DinkPluginConfig extends Config {
             "Use %USERNAME% to insert your username<br/>" +
             "Use %TASK% to insert your task<br/>" +
             "Use %POINTS% to show how many points you obtained<br/>" +
-            "Use %TASKCOUNT% to show how many tasks you have completed",
+            "Use %TASKCOUNT% to show how many tasks you have completed<br/>" +
+            "Use %WORLD% to insert the active world",
         position = 53,
         section = slayerSection
     )
@@ -1294,7 +1429,8 @@ public interface DinkPluginConfig extends Config {
         name = "Notification Message",
         description = "The message to be sent through the webhook.<br/>" +
             "Use %USERNAME% to insert your username<br/>" +
-            "Use %QUEST% to insert the quest that you completed",
+            "Use %QUEST% to insert the quest that you completed<br/>" +
+            "Use %WORLD% to insert the active world",
         position = 62,
         section = questSection
     )
@@ -1376,7 +1512,8 @@ public interface DinkPluginConfig extends Config {
             "Use %USERNAME% to insert your username<br/>" +
             "Use %CLUE% to insert the clue type<br/>" +
             "Use %LOOT% to show the loot obtained<br/>" +
-            "Use %COUNT% to insert how many of those clue types you have completed",
+            "Use %COUNT% to insert how many of those clue types you have completed<br/>" +
+            "Use %WORLD% to insert the active world",
         position = 76,
         section = clueSection
     )
@@ -1423,7 +1560,8 @@ public interface DinkPluginConfig extends Config {
         description = "The message to be sent through the webhook.<br/>" +
             "Use %USERNAME% to insert your username<br/> +" +
             "Use %QUEST% to insert the quest name<br/>" +
-            "Use %TIME% to insert your new time",
+            "Use %TIME% to insert your new time<br/>" +
+            "Use %WORLD% to insert the active world",
         position = 83,
         section = speedrunSection
     )
@@ -1438,7 +1576,8 @@ public interface DinkPluginConfig extends Config {
             "Use %USERNAME% to insert your username<br/>" +
             "Use %QUEST% to insert the quest name<br/>" +
             "Use %TIME% to insert your new time<br/>" +
-            "Use %BEST% to insert your PB",
+            "Use %BEST% to insert your PB<br/>" +
+            "Use %WORLD% to insert the active world",
         position = 84,
         section = speedrunSection
     )
@@ -1449,7 +1588,8 @@ public interface DinkPluginConfig extends Config {
     @ConfigItem(
         keyName = "killCountEnabled",
         name = "Enable Kill Count",
-        description = "Enable notifications for boss kill count milestones",
+        description = "Enable notifications for boss kill count milestones.<br/>" +
+            "Requires in-game setting 'Filter out boss kill-count with spam-filter' to be disabled.",
         position = 90,
         section = killCountSection
     )
@@ -1482,7 +1622,8 @@ public interface DinkPluginConfig extends Config {
     @ConfigItem(
         keyName = "killCountPB",
         name = "Personal Best",
-        description = "Notify on achieving a new personal best time",
+        description = "Notify on achieving a new personal best time.<br/>" +
+            "Requires in-game setting 'Filter out boss kill-count with spam-filter' to be disabled.",
         position = 93,
         section = killCountSection
     )
@@ -1513,13 +1654,26 @@ public interface DinkPluginConfig extends Config {
     }
 
     @ConfigItem(
+        keyName = "killCountIntervalLaps",
+        name = "Lap Count Interval",
+        description = "Interval between agility lap count milestone notifications.<br/>" +
+            "Set to 0 to disable agility lap notifications",
+        position = 96,
+        section = killCountSection
+    )
+    default int killCountIntervalLaps() {
+        return 1000;
+    }
+
+    @ConfigItem(
         keyName = "killCountMessage",
         name = "Notification Message",
         description = "The message to be sent to the webhook.<br/>" +
             "Use %USERNAME% to insert your username<br/>" +
             "Use %BOSS% to insert the NPC name<br/>" +
-            "Use %COUNT% to insert the kill count",
-        position = 96,
+            "Use %COUNT% to insert the kill count<br/>" +
+            "Use %WORLD% to insert the active world",
+        position = 97,
         section = killCountSection
     )
     default String killCountMessage() {
@@ -1533,12 +1687,28 @@ public interface DinkPluginConfig extends Config {
             "Use %USERNAME% to insert your username,<br/>" +
             "Use %BOSS% to insert the NPC name<br/>" +
             "Use %COUNT% to insert the kill count<br/>" +
-            "Use %TIME% to insert the completion time",
-        position = 97,
+            "Use %TIME% to insert the completion time<br/>" +
+            "Use %WORLD% to insert the active world",
+        position = 98,
         section = killCountSection
     )
     default String killCountBestTimeMessage() {
         return "%USERNAME% has defeated %BOSS% with a new personal best time of %TIME% and a completion count of %COUNT%";
+    }
+
+    @ConfigItem(
+        keyName = "killCountLapMessage",
+        name = "Lap Notification Message",
+        description = "The message to be sent to the webhook upon an agility lap milestone.<br/>" +
+            "Use %USERNAME% to insert your username<br/>" +
+            "Use %BOSS% to insert the agility course name<br/>" +
+            "Use %COUNT% to insert the lap count<br/>" +
+            "Use %WORLD% to insert the active world",
+        position = 99,
+        section = killCountSection
+    )
+    default String killCountLapMessage() {
+        return "%USERNAME% has completed %COUNT% laps at %BOSS%";
     }
 
     @ConfigItem(
@@ -1582,7 +1752,8 @@ public interface DinkPluginConfig extends Config {
             "Use %TIER% to insert the task tier<br/>" +
             "Use %TASK% to insert the task name<br/>" +
             "Use %POINTS% to insert the task points<br/>" +
-            "Use %TOTAL_POINTS% to insert the total points earned across tasks",
+            "Use %TOTAL_POINTS% to insert the total points earned across tasks<br/>" +
+            "Use %WORLD% to insert the active world",
         position = 103,
         section = combatTaskSection
     )
@@ -1599,7 +1770,8 @@ public interface DinkPluginConfig extends Config {
             "Use %TASK% to insert the task name<br/>" +
             "Use %POINTS% to insert the task points<br/>" +
             "Use %TOTAL_POINTS% to insert the total points earned across tasks<br/>" +
-            "Use %COMPLETED% to insert the completed tier",
+            "Use %COMPLETED% to insert the completed tier<br/>" +
+            "Use %WORLD% to insert the active world",
         position = 104,
         section = combatTaskSection
     )
@@ -1651,7 +1823,8 @@ public interface DinkPluginConfig extends Config {
             "Use %TASKS_COMPLETE% to insert the tasks completed across all diaries<br/>" +
             "Use %TASKS_TOTAL% to insert the total tasks possible across all diaries<br/>" +
             "Use %AREA_TASKS_COMPLETE% to insert the tasks completed within the area<br/>" +
-            "Use %AREA_TASKS_TOTAL% to insert the total tasks possible within the area",
+            "Use %AREA_TASKS_TOTAL% to insert the total tasks possible within the area<br/>" +
+            "Use %WORLD% to insert the active world",
         position = 113,
         section = diarySection
     )
@@ -1710,7 +1883,8 @@ public interface DinkPluginConfig extends Config {
         description = "The message to be sent through the webhook every gamble interval.<br/>" +
             "Use %USERNAME% to insert your username<br/>" +
             "Use %COUNT% to insert the gamble count<br/>" +
-            "Use %LOOT% to insert the loot",
+            "Use %LOOT% to insert the loot<br/>" +
+            "Use %WORLD% to insert the active world",
         position = 124,
         section = gambleSection
     )
@@ -1724,7 +1898,8 @@ public interface DinkPluginConfig extends Config {
         description = "The message to be sent through the webhook for rare loot.<br/>" +
             "Use %USERNAME% to insert your username<br/>" +
             "Use %COUNT% to insert the gamble count<br/>" +
-            "Use %LOOT% to insert the loot",
+            "Use %LOOT% to insert the loot<br/>" +
+            "Use %WORLD% to insert the active world",
         position = 125,
         section = gambleSection
     )
@@ -1805,7 +1980,8 @@ public interface DinkPluginConfig extends Config {
         name = "Notification Message",
         description = "The message to be sent through the webhook.<br/>" +
             "Use %USERNAME% to insert your username<br/>" +
-            "Use %TARGET% to insert the victim's username",
+            "Use %TARGET% to insert the victim's username<br/>" +
+            "Use %WORLD% to insert the active world",
         position = 136,
         section = pkSection
     )
@@ -1875,7 +2051,9 @@ public interface DinkPluginConfig extends Config {
         description = "The message to be sent through the webhook.<br/>" +
             "Use %USERNAME% to insert your username<br/>" +
             "Use %DEPOSITED% to insert the list of deposited items<br/>" +
-            "Use %WITHDRAWN% to insert the list of withdrawn items",
+            "Use %WITHDRAWN% to insert the list of withdrawn items<br/>" +
+            "Use %COMBINED% to insert a single block with both the deposited and withdrawn items<br/>" +
+            "Use %WORLD% to insert the active world",
         position = 145,
         section = groupStorageSection
     )
@@ -1950,7 +2128,8 @@ public interface DinkPluginConfig extends Config {
             "Use %USERNAME% to insert your username<br/>" +
             "Use %TYPE% to insert the type of transaction (bought or sold)<br/>" +
             "Use %ITEM% to insert the transacted item<br/>" +
-            "Use %STATUS% to insert the trade status (e.g., Completed, In Progress, Cancelled)",
+            "Use %STATUS% to insert the trade status (e.g., Completed, In Progress, Cancelled)<br/>" +
+            "Use %WORLD% to insert the active world",
         position = 155,
         section = grandExchangeSection
     )
@@ -1998,12 +2177,17 @@ public interface DinkPluginConfig extends Config {
             "Use %USERNAME% to insert your username<br/>" +
             "Use %COUNTERPARTY% to insert the name of the other player<br/>" +
             "Use %IN_VALUE% to insert the value of the items received from the counterparty<br/>" +
-            "Use %OUT_VALUE% to insert the value of the items given to the counterparty",
+            "Use %OUT_VALUE% to insert the value of the items given to the counterparty<br/>" +
+            "Use %RECEIVED_ITEMS% to list all items received from the counterparty<br/>" +
+            "Use %GIVEN_ITEMS% to list all items given to the counterparty<br/>" +
+            "Use %WORLD% to insert the active world",
         position = 163,
         section = tradeSection
     )
     default String tradeNotifyMessage() {
-        return "%USERNAME% traded with %COUNTERPARTY%";
+        return "%USERNAME% traded with %COUNTERPARTY%\n\n" +
+            "Received:\n%RECEIVED_ITEMS%\n\n" +
+            "Given:\n%GIVEN_ITEMS%\n";
     }
 
     @ConfigItem(
@@ -2043,7 +2227,9 @@ public interface DinkPluginConfig extends Config {
         keyName = ChatNotifier.PATTERNS_CONFIG_KEY,
         name = "Message Filters",
         description = "The chat message patterns that should trigger notifications.<br/>" +
-            "Place one pattern per line (case-insensitive; asterisks are wildcards)",
+            "Place one pattern per line (case-insensitive; asterisks are wildcards).<br/>" +
+            "Use %USERNAME% to dynamically insert your username<br/>" +
+            "Use %WORLD% to insert the active world",
         position = 173,
         section = chatSection
     )
@@ -2053,6 +2239,9 @@ public interface DinkPluginConfig extends Config {
             "You have accepted * into *.\n" + // for clan recruitment
             "You will be logged out in approximately 30 minutes.*\n" +
             "You will be logged out in approximately 10 minutes.*\n" +
+            "%USERNAME% has deposited * coin* into the coffer.\n" +
+            "%USERNAME% has withdrawn * coin* from the coffer.\n" +
+            "*%USERNAME% has unlocked * more group storage slots!\n" +
             "::TriggerDink\n";
     }
 
@@ -2062,7 +2251,8 @@ public interface DinkPluginConfig extends Config {
         description = "The message to be sent through the webhook.<br/>" +
             "Use %USERNAME% to insert your username<br/>" +
             "Use %MESSAGE% to insert the chat message<br/>" +
-            "Use %SENDER% to insert the sender of the message",
+            "Use %SENDER% to insert the sender of the message<br/>" +
+            "Use %WORLD% to insert the active world",
         position = 174,
         section = chatSection
     )
@@ -2097,8 +2287,7 @@ public interface DinkPluginConfig extends Config {
         name = "Enable Leagues",
         description = "Enable notifications upon various leagues events",
         position = 200,
-        section = leaguesSection,
-        hidden = true
+        section = leaguesSection
     )
     default boolean notifyLeagues() {
         return false;
@@ -2109,8 +2298,7 @@ public interface DinkPluginConfig extends Config {
         name = "Send Image",
         description = "Send image with the notification",
         position = 201,
-        section = leaguesSection,
-        hidden = true
+        section = leaguesSection
     )
     default boolean leaguesSendImage() {
         return true;
@@ -2121,8 +2309,7 @@ public interface DinkPluginConfig extends Config {
         name = "Send Area Unlocks",
         description = "Send notifications upon area unlocks",
         position = 202,
-        section = leaguesSection,
-        hidden = true
+        section = leaguesSection
     )
     default boolean leaguesAreaUnlock() {
         return true;
@@ -2133,8 +2320,7 @@ public interface DinkPluginConfig extends Config {
         name = "Send Relic Unlocks",
         description = "Send notifications upon relic unlocks",
         position = 203,
-        section = leaguesSection,
-        hidden = true
+        section = leaguesSection
     )
     default boolean leaguesRelicUnlock() {
         return true;
@@ -2145,8 +2331,7 @@ public interface DinkPluginConfig extends Config {
         name = "Send Completed Tasks",
         description = "Send notifications upon completing a task",
         position = 204,
-        section = leaguesSection,
-        hidden = true
+        section = leaguesSection
     )
     default boolean leaguesTaskCompletion() {
         return true;
@@ -2157,8 +2342,7 @@ public interface DinkPluginConfig extends Config {
         name = "Send Mastery Unlocks",
         description = "Send notifications upon combat mastery selections",
         position = 205,
-        section = leaguesSection,
-        hidden = true
+        section = leaguesSection
     )
     default boolean leaguesMasteryUnlock() {
         return true;
@@ -2169,8 +2353,7 @@ public interface DinkPluginConfig extends Config {
         name = "Task Min Difficulty",
         description = "The minimum tier of a task for a notification to be sent",
         position = 206,
-        section = leaguesSection,
-        hidden = true
+        section = leaguesSection
     )
     default LeagueTaskDifficulty leaguesTaskMinTier() {
         return LeagueTaskDifficulty.EASY;

@@ -31,7 +31,6 @@ import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.atomic.AtomicReference;
 
 @Slf4j
@@ -56,9 +55,6 @@ public class TradeNotifier extends BaseNotifier {
 
     @Inject
     private ImageCapture imageCapture;
-
-    @Inject
-    private ScheduledExecutorService executor;
 
     @Inject
     private ItemManager itemManager;
@@ -112,6 +108,9 @@ public class TradeNotifier extends BaseNotifier {
             .replacement("%COUNTERPARTY%", Replacements.ofLink(counterparty, config.playerLookupService().getPlayerUrl(counterparty)))
             .replacement("%IN_VALUE%", Replacements.ofText(QuantityFormatter.quantityToStackSize(receiveValue)))
             .replacement("%OUT_VALUE%", Replacements.ofText(QuantityFormatter.quantityToStackSize(giveValue)))
+            .replacement("%RECEIVED_ITEMS%", ItemUtils.templateItems(received, true))
+            .replacement("%GIVEN_ITEMS%", ItemUtils.templateItems(disbursed, true))
+            .replacement("%WORLD%", Replacements.ofText(String.valueOf(client.getWorld())))
             .build();
 
         createMessage(config.tradeSendImage(), NotificationBody.builder()
@@ -153,7 +152,9 @@ public class TradeNotifier extends BaseNotifier {
         }
         Map<Integer, Integer> quantityById = new HashMap<>(items.length * 4 / 3);
         for (Item item : items) {
-            quantityById.merge(item.getId(), item.getQuantity(), Integer::sum);
+            if (item.getId() >= 0) {
+                quantityById.merge(item.getId(), item.getQuantity(), Integer::sum);
+            }
         }
         List<SerializedItemStack> stacks = new ArrayList<>(quantityById.size());
         quantityById.forEach((id, quantity) -> stacks.add(ItemUtils.stackFromItem(itemManager, id, quantity)));

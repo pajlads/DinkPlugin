@@ -21,10 +21,18 @@ import dinkplugin.notifiers.QuestNotifier;
 import dinkplugin.notifiers.SlayerNotifier;
 import dinkplugin.notifiers.SpeedrunNotifier;
 import dinkplugin.notifiers.TradeNotifier;
+import dinkplugin.notifiers.LeaguesNotifier;
+import dinkplugin.util.AccountTypeTracker;
+import dinkplugin.util.RaidTracker;
 import dinkplugin.util.KillCountService;
 import dinkplugin.util.Utils;
+import dinkplugin.util.WorldTypeTracker;
+import dinkplugin.util.text.ExpansionContext;
+import dinkplugin.util.text.ExpansionUtil;
+import dinkplugin.util.text.TextExpansionService;
 import lombok.extern.slf4j.Slf4j;
 import net.runelite.api.ChatMessageType;
+import net.runelite.api.Client;
 import net.runelite.api.GameState;
 import net.runelite.api.events.AccountHashChanged;
 import net.runelite.api.events.ActorDeath;
@@ -41,6 +49,8 @@ import net.runelite.api.events.UsernameChanged;
 import net.runelite.api.events.VarbitChanged;
 import net.runelite.api.events.WidgetClosed;
 import net.runelite.api.events.WidgetLoaded;
+import net.runelite.api.events.WallObjectSpawned;
+import net.runelite.api.events.WorldChanged;
 import net.runelite.client.RuneLite;
 import net.runelite.client.chat.ChatMessageManager;
 import net.runelite.client.chat.QueuedMessage;
@@ -52,6 +62,7 @@ import net.runelite.client.events.NpcLootReceived;
 import net.runelite.client.events.PlayerLootReceived;
 import net.runelite.client.events.PluginMessage;
 import net.runelite.client.events.ProfileChanged;
+import net.runelite.client.events.ServerNpcLoot;
 import net.runelite.client.plugins.Plugin;
 import net.runelite.client.plugins.PluginDescriptor;
 import net.runelite.client.plugins.loottracker.LootReceived;
@@ -61,6 +72,8 @@ import javax.inject.Inject;
 import java.awt.Color;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicReference;
+
+import static dinkplugin.notifiers.KillCountNotifier.SERVER_LOOT_NPC_ID_THRESHOLD;
 
 @Slf4j
 @PluginDescriptor(
@@ -73,9 +86,13 @@ public class DinkPlugin extends Plugin {
     public static final String USER_AGENT = RuneLite.USER_AGENT + " (Dink/1.x)";
 
     private @Inject ChatMessageManager chatManager;
+    private @Inject Client client;
 
     private @Inject SettingsManager settingsManager;
     private @Inject VersionManager versionManager;
+    private @Inject AccountTypeTracker accountTracker;
+    private @Inject RaidTracker raidTracker;
+    private @Inject WorldTypeTracker worldTracker;
 
     private @Inject KillCountService killCountService;
 
@@ -88,7 +105,7 @@ public class DinkPlugin extends Plugin {
     private @Inject QuestNotifier questNotifier;
     private @Inject ClueNotifier clueNotifier;
     private @Inject SpeedrunNotifier speedrunNotifier;
-//    private @Inject LeaguesNotifier leaguesNotifier;
+    private @Inject LeaguesNotifier leaguesNotifier;
     private @Inject KillCountNotifier killCountNotifier;
     private @Inject CombatTaskNotifier combatTaskNotifier;
     private @Inject DiaryNotifier diaryNotifier;
@@ -118,20 +135,25 @@ public class DinkPlugin extends Plugin {
 
     @Override
     protected void startUp() {
-        log.debug("Started up Dink");
+        log.trace("Started up Dink");
         settingsManager.init();
         versionManager.onStart();
+        accountTracker.init();
+        worldTracker.init();
         lootNotifier.init();
         deathNotifier.init();
         chatNotifier.init();
-        // leaguesNotifier.init();
+        leaguesNotifier.init();
     }
 
     @Override
     protected void shutDown() {
-        log.debug("Shutting down Dink");
+        log.trace("Shutting down Dink");
         this.resetNotifiers();
         gameState.lazySet(null);
+        accountTracker.clear();
+        worldTracker.clear();
+        metaNotifier.reset();
     }
 
     void resetNotifiers() {
@@ -156,6 +178,7 @@ public class DinkPlugin extends Plugin {
 
     @Subscribe
     public void onAccountHashChanged(AccountHashChanged event) {
+        accountTracker.onAccountChange();
         grandExchangeNotifier.onAccountChange();
     }
 
@@ -172,9 +195,11 @@ public class DinkPlugin extends Plugin {
         }
 
         settingsManager.onConfigChanged(event);
+        accountTracker.onConfig(event.getKey());
+        worldTracker.onConfig(event.getKey());
         lootNotifier.onConfigChanged(event.getKey(), event.getNewValue());
         deathNotifier.onConfigChanged(event.getKey(), event.getNewValue());
-        chatNotifier.onConfig(event.getKey(), event.getNewValue());
+        chatNotifier.onConfig(event.getKey());
 
         if ("false".equals(event.getNewValue())) {
             Runnable task = configDisabledTasks.get(event.getKey());
@@ -219,6 +244,9 @@ public class DinkPlugin extends Plugin {
     @Subscribe
     public void onGameTick(GameTick event) {
         settingsManager.onTick();
+        accountTracker.onTick();
+        raidTracker.onTick();
+        worldTracker.onTick();
         collectionNotifier.onTick();
         petNotifier.onTick();
         clueNotifier.onTick();
@@ -229,13 +257,32 @@ public class DinkPlugin extends Plugin {
         killCountNotifier.onTick();
         pkNotifier.onTick();
         grandExchangeNotifier.onTick();
+        chatNotifier.onTick();
         metaNotifier.onTick();
     }
 
     @Subscribe(priority = 1) // run before the base loot tracker plugin
     public void onChatMessage(ChatMessage message) {
-        String chatMessage = Utils.sanitize(message.getMessage());
-        String source = message.getName() != null && !message.getName().isEmpty() ? message.getName() : message.getSender();
+        String source = Utils.sanitize(
+            message.getName() != null && !message.getName().isEmpty()
+                ? message.getName()
+                : message.getSender()
+        );
+        String chatMessage;
+        if (ExpansionUtil.NON_EXPANDABLE.contains(message.getType())) {
+            chatMessage = Utils.sanitize(message.getMessage());
+        } else {
+            var localPlayer = client.getLocalPlayer();
+            int gender = localPlayer != null && source.equals(localPlayer.getName())
+                ? localPlayer.getPlayerComposition().getGender() : 2;
+            chatMessage = Utils.sanitize(
+                TextExpansionService.expandText(
+                    client.macroExpand(message.getMessage()),
+                    new ExpansionContext(gender, source)
+                )
+            );
+        }
+
         chatNotifier.onMessage(message.getType(), source, chatMessage);
         switch (message.getType()) {
             case GAMEMESSAGE:
@@ -245,6 +292,7 @@ public class DinkPlugin extends Plugin {
                 }
 
                 collectionNotifier.onChatMessage(chatMessage);
+                lootNotifier.onGameMessage(chatMessage);
                 petNotifier.onChatMessage(chatMessage);
                 killCountService.onGameMessage(chatMessage);
                 slayerNotifier.onChatMessage(chatMessage);
@@ -253,7 +301,7 @@ public class DinkPlugin extends Plugin {
                 combatTaskNotifier.onGameMessage(chatMessage);
                 deathNotifier.onGameMessage(chatMessage);
                 speedrunNotifier.onGameMessage(chatMessage);
-//                leaguesNotifier.onGameMessage(chatMessage);
+                leaguesNotifier.onGameMessage(chatMessage);
                 break;
 
             case FRIENDSCHATNOTIFICATION:
@@ -304,11 +352,31 @@ public class DinkPlugin extends Plugin {
     @Subscribe
     public void onScriptPreFired(ScriptPreFired event) {
         collectionNotifier.onScript(event.getScriptId());
+        petNotifier.onScript(event.getScriptId());
         deathNotifier.onScript(event);
     }
 
     @Subscribe(priority = 1) // run before the base loot tracker plugin
+    public void onServerNpcLoot(ServerNpcLoot event) {
+        // temporarily only use new event when needed
+        int npcId = event.getComposition().getId();
+        var name = event.getComposition().getName();
+        if (npcId <= SERVER_LOOT_NPC_ID_THRESHOLD && !LootNotifier.SERVER_LOOT_NPC_IDS.contains(npcId) && !name.startsWith("Hallowed Sepulchre")) {
+            return;
+        }
+
+        killCountService.onServerNpcLoot(event);
+        lootNotifier.onServerNpcLoot(event);
+    }
+
+    @Subscribe(priority = 1) // run before the base loot tracker plugin
     public void onNpcLootReceived(NpcLootReceived npcLootReceived) {
+        int id = npcLootReceived.getNpc().getId();
+        if (id >= SERVER_LOOT_NPC_ID_THRESHOLD || LootNotifier.SERVER_LOOT_NPC_IDS.contains(id)) {
+            // handled by ServerNpcLoot, but return just in case
+            return;
+        }
+
         killCountService.onNpcKill(npcLootReceived);
         lootNotifier.onNpcLootReceived(npcLootReceived);
     }
@@ -338,12 +406,17 @@ public class DinkPlugin extends Plugin {
     @Subscribe
     public void onVarbitChanged(VarbitChanged event) {
         settingsManager.onVarbitChanged(event);
+        accountTracker.onVarbit(event);
+        raidTracker.onVarbit(event);
+        metaNotifier.onVarbit(event);
         collectionNotifier.onVarPlayer(event);
         diaryNotifier.onVarbitChanged(event);
     }
 
     @Subscribe
     public void onWidgetLoaded(WidgetLoaded event) {
+        metaNotifier.onWidget(event);
+        killCountService.onWidget(event);
         questNotifier.onWidgetLoaded(event);
         clueNotifier.onWidgetLoaded(event);
         speedrunNotifier.onWidgetLoaded(event);
@@ -359,10 +432,20 @@ public class DinkPlugin extends Plugin {
     }
 
     @Subscribe
+    public void onWorldChanged(WorldChanged event) {
+        worldTracker.onWorldChange();
+    }
+
+    @Subscribe
     public void onPluginMessage(PluginMessage event) {
         if ("dink".equalsIgnoreCase(event.getNamespace()) && "notify".equalsIgnoreCase(event.getName())) {
             externalNotifier.onNotify(event.getData());
         }
+    }
+
+    @Subscribe
+    public void onWallObjectSpawned(WallObjectSpawned event) {
+        metaNotifier.onWallObjectSpawned(event);
     }
 
     public void addChatSuccess(String message) {

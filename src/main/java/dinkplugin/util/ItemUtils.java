@@ -4,7 +4,9 @@ import com.google.common.collect.ImmutableSet;
 import dinkplugin.message.Embed;
 import dinkplugin.message.Field;
 import dinkplugin.message.templating.Evaluable;
+import dinkplugin.message.templating.LazyEvaluable;
 import dinkplugin.message.templating.Replacements;
+import dinkplugin.message.templating.impl.JoiningReplacement;
 import dinkplugin.notifiers.data.SerializedItemStack;
 import lombok.experimental.UtilityClass;
 import net.runelite.api.Client;
@@ -12,6 +14,7 @@ import net.runelite.api.Item;
 import net.runelite.api.ItemComposition;
 import net.runelite.api.ItemContainer;
 import net.runelite.api.gameval.InventoryID;
+import net.runelite.api.gameval.ItemID;
 import net.runelite.client.game.ItemManager;
 import net.runelite.client.game.ItemStack;
 import net.runelite.client.game.ItemVariationMapping;
@@ -69,19 +72,46 @@ public class ItemUtils {
         return NEVER_KEPT_ITEMS.contains(itemId);
     }
 
+    public int canonicalizeItem(@NotNull ItemManager itemManager, int itemId) {
+        if (COIN_VARIATIONS.contains(itemId))
+            return ItemID.FAKE_COINS; // use single ID for all coins
+        return itemManager.canonicalize(itemId); // un-noted, un-placeholdered, un-worn
+    }
+
     public long getPrice(@NotNull ItemManager itemManager, int itemId) {
         return getPrice(itemManager, itemId, null);
     }
 
-    private int getPrice(@NotNull ItemManager itemManager, int itemId, @Nullable ItemComposition item) {
+    private long getPrice(@NotNull ItemManager itemManager, int itemId, @Nullable ItemComposition item) {
+        if (itemId == ARAXYTE_FANG) {
+            // Workaround for araxyte fang having low store value - https://github.com/pajlads/DinkPlugin/issues/989
+            return getGePrice(itemManager, ETCHED_ARAXYTE_FANG);
+        }
+
+        if (itemId == NOXIOUS_HALBERD_PART_1 || itemId == NOXIOUS_HALBERD_PART_2 || itemId == NOXIOUS_HALBERD_PART_3) {
+            // Workaround for halberd parts having low store value - https://github.com/pajlads/DinkPlugin/issues/989
+            return getGePrice(itemManager, NOXIOUS_HALBERD) / 3;
+        }
+
+        if (itemId == MOKHAIOTL_CLOTH) {
+            // Implied value of Doom Cloth based on upgrade value - https://github.com/pajlads/DinkPlugin/issues/989
+            long upgradePrice = getGePrice(itemManager, CONFLICTION_GAUNTLETS);
+            long inputPrices = getGePrice(itemManager, ZENYTE_BRACELET_ENCHANTED) + getGePrice(itemManager, DEMON_TEAR) * 10000;
+            return upgradePrice - inputPrices;
+        }
+
         // GE price sourced from wiki with anti-manipulation massaging by runelite
-        int price = itemManager.getItemPrice(itemId);
+        long price = itemManager.getItemPrice(itemId);
         if (price <= 0) {
             // fallback: store price
             ItemComposition ic = item != null ? item : itemManager.getItemComposition(itemId);
             price = ic.getPrice();
         }
         return price;
+    }
+
+    public long getGePrice(@NotNull ItemManager itemManager, int itemId) {
+        return itemManager.getItemPriceWithSource(itemId, true);
     }
 
     public long getTotalPrice(@NotNull Iterable<SerializedItemStack> items) {
@@ -124,7 +154,7 @@ public class ItemUtils {
 
     public SerializedItemStack stackFromItem(ItemManager itemManager, int id, int quantity) {
         ItemComposition composition = itemManager.getItemComposition(id);
-        int price = getPrice(itemManager, id, composition);
+        long price = getPrice(itemManager, id, composition);
         return new SerializedItemStack(id, quantity, price, String.valueOf(composition.getMembersName()));
     }
 
@@ -151,6 +181,21 @@ public class ItemUtils {
             Replacements.ofText(" x "),
             Replacements.ofWiki(item.getName())
         );
+    }
+
+    public Evaluable templateItems(Collection<SerializedItemStack> items, boolean includePrice) {
+        if (items.isEmpty()) {
+            return Replacements.ofText("Absolutely nothing!");
+        }
+        return LazyEvaluable.of(() -> JoiningReplacement.builder()
+            .prefix("* ")
+            .delimiter("\n* ")
+            .components(
+                items.stream()
+                    .map(item -> ItemUtils.templateStack(item, includePrice))
+                    .collect(Collectors.toList())
+            )
+            .build());
     }
 
     public String getItemImageUrl(int itemId) {

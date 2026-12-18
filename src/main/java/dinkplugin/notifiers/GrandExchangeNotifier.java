@@ -22,7 +22,9 @@ import net.runelite.api.GrandExchangeOffer;
 import net.runelite.api.GrandExchangeOfferState;
 import net.runelite.api.ItemComposition;
 import net.runelite.api.events.GameStateChanged;
+import net.runelite.api.gameval.InterfaceID;
 import net.runelite.api.gameval.ItemID;
+import net.runelite.client.callback.ClientThread;
 import net.runelite.client.config.ConfigManager;
 import net.runelite.client.game.ItemManager;
 import net.runelite.client.plugins.grandexchange.GrandExchangePlugin;
@@ -45,6 +47,9 @@ public class GrandExchangeNotifier extends BaseNotifier {
     private static final String RL_GE_PLUGIN_NAME = GrandExchangePlugin.class.getSimpleName().toLowerCase();
     private final AtomicInteger initTicks = new AtomicInteger();
     private final Map<Integer, Instant> progressNotificationTimeBySlot = new HashMap<>();
+
+    @Inject
+    private ClientThread clientThread;
 
     @Inject
     private Gson gson;
@@ -80,7 +85,23 @@ public class GrandExchangeNotifier extends BaseNotifier {
 
     public void onOfferChange(int slot, GrandExchangeOffer offer) {
         if (shouldNotify(slot, offer)) {
-            handleNotify(slot, offer);
+            clientThread.invoke(() -> {
+                if (initTicks.get() > 0) {
+                    return false; // retry later
+                }
+
+                if (!isEnabled()) {
+                    return true; // terminate execution since notifier is disabled
+                }
+
+                var welcome = client.getWidget(InterfaceID.WelcomeScreen.CONTENT);
+                if (welcome != null && !welcome.isHidden()) {
+                    return false; // wait until user has passed welcome screen
+                }
+
+                handleNotify(slot, offer);
+                return true;
+            });
         }
     }
 
@@ -109,6 +130,7 @@ public class GrandExchangeNotifier extends BaseNotifier {
             .replacement("%TYPE%", Replacements.ofText(type.getDisplayName()))
             .replacement("%ITEM%", ItemUtils.templateStack(item, true))
             .replacement("%STATUS%", Replacements.ofText(getHumanStatus(offer.getState())))
+            .replacement("%WORLD%", Replacements.ofText(String.valueOf(client.getWorld())))
             .build();
         createMessage(config.grandExchangeSendImage(), NotificationBody.builder()
             .type(NotificationType.GRAND_EXCHANGE)
@@ -122,7 +144,8 @@ public class GrandExchangeNotifier extends BaseNotifier {
     private boolean shouldNotify(int slot, GrandExchangeOffer offer) {
         // During login, we only care about offers that have been completed, and that were *not* observed by the RuneLite GE plugin
         // This makes sure we don't fire any duplicate notifications for offers that were finished while we were online
-        if (initTicks.get() > 0) {
+        boolean justLogged = initTicks.get() > 0;
+        if (justLogged) {
             // check if offer is a completion
             if (offer.getState() != GrandExchangeOfferState.BOUGHT && offer.getState() != GrandExchangeOfferState.SOLD)
                 return false;
@@ -137,7 +160,7 @@ public class GrandExchangeNotifier extends BaseNotifier {
                 return false;
         }
 
-        if (!isEnabled())
+        if (!justLogged && !isEnabled())
             return false;
 
         boolean valuable = getTransactedValue(offer) >= config.grandExchangeMinValue();
@@ -238,23 +261,23 @@ public class GrandExchangeNotifier extends BaseNotifier {
 
     private static long getTransactedValue(GrandExchangeOffer offer) {
         long spent = offer.getSpent();
-        return spent > 0 ? spent : (long) offer.getQuantitySold() * offer.getPrice();
+        return spent > 0 ? spent : offer.getQuantitySold() * offer.getPrice();
     }
 
-    private static int getUnitPrice(GrandExchangeOffer offer) {
+    private static long getUnitPrice(GrandExchangeOffer offer) {
         int quantity = offer.getQuantitySold();
-        int spent = offer.getSpent();
+        long spent = offer.getSpent();
         return quantity > 0 && spent > 0 ? spent / quantity : offer.getPrice();
     }
 
-    private static long calculateTax(int unitPrice, int quantity, int itemId) {
+    private static long calculateTax(long unitPrice, int quantity, int itemId) {
         // https://secure.runescape.com/m=news/grand-exchange-tax--item-sink?oldschool=1
-        if (unitPrice < 100 || TAX_EXEMPT_ITEMS.contains(itemId)) {
+        if (unitPrice < 50 || TAX_EXEMPT_ITEMS.contains(itemId)) {
             return 0L;
         }
-        int price = Math.min(unitPrice, 500_000_000);
-        int unitTax = (int) Math.floor(price * 0.01);
-        return (long) unitTax * quantity;
+        long price = Math.min(unitPrice, 250_000_000L);
+        long unitTax = (long) Math.floor(price * 0.02);
+        return unitTax * quantity;
     }
 
     @Getter

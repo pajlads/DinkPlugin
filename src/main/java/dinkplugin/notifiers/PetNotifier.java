@@ -5,6 +5,7 @@ import dinkplugin.message.NotificationType;
 import dinkplugin.message.templating.Replacements;
 import dinkplugin.message.templating.Template;
 import dinkplugin.notifiers.data.PetNotificationData;
+import dinkplugin.util.RaidTracker;
 import dinkplugin.util.ItemSearcher;
 import dinkplugin.util.ItemUtils;
 import dinkplugin.util.KillCountService;
@@ -17,8 +18,11 @@ import lombok.Setter;
 import lombok.Value;
 import net.runelite.api.Client;
 import net.runelite.api.Experience;
+import net.runelite.api.ScriptID;
 import net.runelite.api.Skill;
 import net.runelite.api.gameval.ItemID;
+import net.runelite.api.gameval.VarClientID;
+import net.runelite.api.gameval.VarPlayerID;
 import net.runelite.api.gameval.VarbitID;
 import net.runelite.http.api.loottracker.LootRecordType;
 import org.apache.commons.lang3.StringUtils;
@@ -33,6 +37,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.IntToDoubleFunction;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.IntStream;
 import java.util.stream.Stream;
 
 import static dinkplugin.notifiers.CollectionNotifier.COLLECTION_LOG_REGEX;
@@ -47,7 +52,7 @@ public class PetNotifier extends BaseNotifier {
     static final Pattern PET_REGEX = Pattern.compile("You (?:have a funny feeling like you|feel something weird sneaking).*");
 
     @VisibleForTesting
-    static final Pattern CLAN_REGEX = Pattern.compile("\\b(?<user>[\\w\\s]+) (?:has a funny feeling like .+ followed|feels something weird sneaking into .+ backpack): (?<pet>.+) at (?<milestone>.+)");
+    static final Pattern CLAN_REGEX = Pattern.compile("\\b(?<user>[\\w\\s]+) (?:has a funny feeling like .+ followed|feels something weird sneaking into .+ backpack|feels like .+ acquired something special): (?:(?<pet>.+) at (?<milestone>.+)|(?<pet2>.+))");
 
     private static final Pattern UNTRADEABLE_REGEX = Pattern.compile("Untradeable drop: (.+)");
     private static final Map<String, Source> PET_NAMES_TO_SOURCE;
@@ -74,6 +79,9 @@ public class PetNotifier extends BaseNotifier {
     private ItemSearcher itemSearcher;
 
     @Inject
+    private RaidTracker raidTracker;
+
+    @Inject
     private KillCountService killCountService;
 
     @Setter(AccessLevel.PRIVATE)
@@ -85,7 +93,17 @@ public class PetNotifier extends BaseNotifier {
 
     private volatile boolean backpack = false;
 
-    private volatile boolean collection = false;
+    /**
+     * Tracks whether the pet has been previously obtained by this character.
+     * <p>
+     * States:
+     * <ul>
+     *     <li>True if the pet is a current duplicate ('would have been followed')</li>
+     *     <li>False once the Probita ('automatically insured') message arrives</li>
+     *     <li>Null if neither of the above phrases have been received (suggests previously owned, but not currently owned)</li>
+     * </ul>
+     */
+    private volatile Boolean previouslyOwned = null;
 
     @Override
     public boolean isEnabled() {
@@ -105,18 +123,25 @@ public class PetNotifier extends BaseNotifier {
                     this.petName = PRIMED_NAME;
                     this.duplicate = chatMessage.contains("would have been");
                     this.backpack = chatMessage.contains(" backpack");
+
+                    if (duplicate) {
+                        this.previouslyOwned = true;
+                    }
                 }
-            } else if (PRIMED_NAME.equals(petName) || !collection) {
-                parseItemFromGameMessage(chatMessage)
-                    .filter(item -> item.getItemName().startsWith("Pet ") || PET_NAMES_TO_SOURCE.containsKey(Utils.ucFirst(item.getItemName())))
-                    .ifPresent(parseResult -> {
-                        setPetName(parseResult.getItemName());
-                        if (parseResult.isCollectionLog()) {
-                            this.collection = true;
-                        }
-                    });
             } else {
-                // ignore; we already know the pet name
+                if (PRIMED_NAME.equals(petName) || previouslyOwned == null) {
+                    parseItemFromGameMessage(chatMessage)
+                        .filter(item -> isPetItem(item.getItemName()))
+                        .ifPresent(parseResult -> {
+                            setPetName(parseResult.getItemName());
+                            if (parseResult.isCollectionLog()) {
+                                this.previouslyOwned = false;
+                            }
+                        });
+                }
+                if (previouslyOwned == null && chatMessage.contains("automatically insured")) {
+                    this.previouslyOwned = false;
+                }
             }
         }
     }
@@ -131,8 +156,27 @@ public class PetNotifier extends BaseNotifier {
         if (matcher.find()) {
             String user = matcher.group("user").trim();
             if (user.equals(Utils.getPlayerName(client))) {
-                this.petName = matcher.group("pet");
-                this.milestone = StringUtils.removeEnd(matcher.group("milestone"), ".");
+                var pet = matcher.group("pet");
+                if (pet != null) {
+                    this.petName = pet;
+                    this.milestone = StringUtils.removeEnd(matcher.group("milestone"), ".");
+                } else {
+                    this.petName = matcher.group("pet2");
+                }
+            }
+        }
+    }
+
+    public void onScript(int id) {
+        if (id == ScriptID.NOTIFICATION_DELAY && PRIMED_NAME.equals(petName)) {
+            var topText = client.getVarcStrValue(VarClientID.NOTIFICATION_TITLE);
+            if ("Collection log".equalsIgnoreCase(topText)) {
+                var bottomText = Utils.sanitize(client.getVarcStrValue(VarClientID.NOTIFICATION_MAIN));
+                var itemName = bottomText.substring(CollectionNotifier.POPUP_PREFIX_LENGTH).trim();
+                if (isPetItem(itemName)) {
+                    this.petName = itemName;
+                    this.previouslyOwned = false;
+                }
             }
         }
     }
@@ -155,25 +199,23 @@ public class PetNotifier extends BaseNotifier {
         this.milestone = null;
         this.duplicate = false;
         this.backpack = false;
-        this.collection = false;
+        this.previouslyOwned = null;
         this.ticksWaited.set(0);
     }
 
     private void handleNotify() {
-        Boolean previouslyOwned;
-        if (duplicate) {
-            previouslyOwned = true;
-        } else if (client.getVarbitValue(VarbitID.OPTION_COLLECTION_NEW_ITEM) % 2 == 1) {
-            // when collection log chat notification is enabled, presence or absence of notification indicates ownership history
-            previouslyOwned = !collection;
-        } else {
-            previouslyOwned = null;
+        if (duplicate && !config.petIncludeDuplicates()) {
+            return;
+        }
+
+        if (previouslyOwned == null) {
+            previouslyOwned = true; // Probita message has already been triggered for this pet/character combo
         }
 
         String gameMessage;
         if (backpack) {
             gameMessage = "feels something weird sneaking into their backpack";
-        } else if (previouslyOwned != null && previouslyOwned) {
+        } else if (duplicate) {
             gameMessage = "has a funny feeling like they would have been followed...";
         } else {
             gameMessage = "has a funny feeling like they're being followed";
@@ -184,6 +226,8 @@ public class PetNotifier extends BaseNotifier {
             .replacementBoundary("%")
             .replacement("%USERNAME%", Replacements.ofText(Utils.getPlayerName(client)))
             .replacement("%GAME_MESSAGE%", Replacements.ofText(gameMessage))
+            .replacement("%PET%", Replacements.ofText(StringUtils.defaultIfEmpty(petName, "Unknown")))
+            .replacement("%WORLD%", Replacements.ofText(String.valueOf(client.getWorld())))
             .build();
 
         String pet = petName != null ? Utils.ucFirst(petName) : null;
@@ -194,9 +238,9 @@ public class PetNotifier extends BaseNotifier {
             .orElse(null);
 
         Source source = petName != null ? PET_NAMES_TO_SOURCE.get(pet) : null;
-        Double rarity = source != null ? source.getProbability(client, killCountService) : null;
+        Double rarity = source != null ? source.getProbability(client, killCountService, raidTracker) : null;
         Integer actions = rarity != null ? source.estimateActions(client, killCountService) : null;
-        Double luck = actions != null && (previouslyOwned == null || !previouslyOwned)
+        Double luck = actions != null && (previouslyOwned != null && !previouslyOwned)
             ? source.calculateLuck(client, killCountService, rarity, actions) : null;
 
         PetNotificationData extra = new PetNotificationData(StringUtils.defaultIfEmpty(petName, null), milestone, duplicate, previouslyOwned, rarity, actions, luck);
@@ -207,6 +251,10 @@ public class PetNotifier extends BaseNotifier {
             .thumbnailUrl(thumbnail)
             .type(NotificationType.PET)
             .build());
+    }
+
+    private boolean isPetItem(String itemName) {
+        return itemName.startsWith("Pet ") || PET_NAMES_TO_SOURCE.containsKey(Utils.ucFirst(itemName));
     }
 
     private static Optional<ParseResult> parseItemFromGameMessage(String message) {
@@ -230,7 +278,7 @@ public class PetNotifier extends BaseNotifier {
     }
 
     private static abstract class Source {
-        abstract Double getProbability(Client client, KillCountService kcService);
+        abstract Double getProbability(Client client, KillCountService kcService, RaidTracker raidTracker);
 
         abstract Integer estimateActions(Client client, KillCountService kcService);
 
@@ -251,8 +299,9 @@ public class PetNotifier extends BaseNotifier {
         }
 
         @Override
-        Double getProbability(Client client, KillCountService kcService) {
+        Double getProbability(Client client, KillCountService kcService, RaidTracker raidTracker) {
             final int[] actions = getActions(client, kcService);
+            if (actions == null) return null;
             final int totalActions = MathUtils.sum(actions);
             if (totalActions <= 0) return null;
 
@@ -285,6 +334,7 @@ public class PetNotifier extends BaseNotifier {
 
         @Override
         double[] getRates(Client client) {
+            if (baseChance <= 0) return null;
             final int n = Experience.MAX_REAL_LEVEL;
             double[] rates = new double[n];
             for (int level = 1; level <= n; level++) {
@@ -295,6 +345,7 @@ public class PetNotifier extends BaseNotifier {
 
         @Override
         int[] getActions(Client client, KillCountService kcService) {
+            if (actionXp <= 0) return null;
             final int currentLevel = client.getRealSkillLevel(skill);
             final int currentXp = client.getSkillExperience(skill);
             final int[] actions = new int[currentLevel];
@@ -310,6 +361,7 @@ public class PetNotifier extends BaseNotifier {
 
         @Override
         Integer estimateActions(Client client, KillCountService kcService) {
+            if (actionXp <= 0) return null;
             return client.getSkillExperience(skill) / actionXp;
         }
     }
@@ -321,7 +373,7 @@ public class PetNotifier extends BaseNotifier {
         Double probability;
 
         @Override
-        Double getProbability(Client client, KillCountService kcService) {
+        Double getProbability(Client client, KillCountService kcService, RaidTracker raidTracker) {
             return this.probability;
         }
 
@@ -366,7 +418,7 @@ public class PetNotifier extends BaseNotifier {
             entry("Abyssal orphan", new KcSource("Abyssal Sire", 1.0 / 2_560)),
             entry("Abyssal protector", new Source() {
                 @Override
-                Double getProbability(Client client, KillCountService kcService) {
+                Double getProbability(Client client, KillCountService kcService, RaidTracker raidTracker) {
                     return 1.0 / 4_000;
                 }
 
@@ -380,12 +432,27 @@ public class PetNotifier extends BaseNotifier {
             entry("Baby chinchompa", new SkillSource(Skill.HUNTER, 82_758, 315)), // black chinchompas
             entry("Baby mole", new KcSource("Giant Mole", 1.0 / 3_000)),
             entry("Baron", new KcSource("Duke Sucellus", 1.0 / 2_500)),
+            entry("Beef", new MultiKcSource("Brutus", 1.0 / 1_000, "Demonic Brutus", 1.0 / 400)),
             entry("Bran", new MultiKcSource("Branda the Fire Queen", 1.0 / 3_000, "Eldric the Ice King", 1.0 / 3_000)), // assume loot not sacrificed
             entry("Butch", new KcSource("Vardorvis", 1.0 / 3_000)),
             entry("Beaver", new SkillSource(Skill.WOODCUTTING, 264_336, 85)), // teaks
             entry("Bloodhound", new KcSource("Clue Scroll (master)", 1.0 / 1_000)),
             entry("Callisto cub", new MultiKcSource("Callisto", 1.0 / 1_500, "Artio", 1.0 / 2_800)),
             entry("Chompy chick", new KcSource("Chompy bird", 1.0 / 500)),
+            entry("Dom", new MultiSource() {
+                @Override
+                double[] getRates(Client client) {
+                    // https://oldschool.runescape.wiki/w/Doom_of_Mokhaiotl#Other
+                    return new double[] { 1.0 / 1000, 1.0 / 750, 1.0 / 500, 1.0 / 250 };
+                }
+
+                @Override
+                int[] getActions(Client client, KillCountService kcService) {
+                    return IntStream.of(VarPlayerID.DOM_LEVEL_6_COMPLETIONS, VarPlayerID.DOM_LEVEL_7_COMPLETIONS, VarPlayerID.DOM_LEVEL_8_COMPLETIONS, VarPlayerID.DOM_LEVEL_8_PLUS_COMPLETIONS)
+                        .map(client::getVarpValue)
+                        .toArray();
+                }
+            }),
             entry("Giant squirrel", new MultiSource() {
                 private final Map<String, Integer> courses = Map.ofEntries(
                     entry("Gnome Stronghold Agility", 35_609),
@@ -444,6 +511,7 @@ public class PetNotifier extends BaseNotifier {
             entry("Hellpuppy", new KcSource("Cerberus", 1.0 / 3_000)),
             entry("Herbi", new KcSource("Herbiboar", 1.0 / 6_500)),
             entry("Heron", new SkillSource(Skill.FISHING, 257_770, 100)), // swordfish
+            entry("Huberte", new KcSource("The Hueycoatl", 1.0 / 400)),
             entry("Ikkle hydra", new KcSource("Alchemical Hydra", 1.0 / 3_000)),
             entry("Jal-nib-rek", new KcSource("TzKal-Zuk", 1.0 / 100)),
             entry("Kalphite princess", new KcSource("Kalphite Queen", 1.0 / 3_000)),
@@ -451,6 +519,7 @@ public class PetNotifier extends BaseNotifier {
             entry("Lil' zik", new KcSource(" Theatre of Blood", 1.0 / 650)), // assume normal mode
             entry("Lil'viathan", new KcSource("The Leviathan", 1.0 / 2_500)),
             entry("Little nightmare", new KcSource("Nightmare", 1.0 / 3_200)), // assume team size 4
+            entry("Maggot marquess", new KcSource("Maggot King", 1.0 / 3_600)),
             entry("Moxi", new KcSource("Amoxliatl", 1.0 / 3_000)),
             entry("Muphin", new KcSource("Phantom Muspah", 1.0 / 2_500)),
             entry("Nexling", new KcSource("Nex", 1.0 / 500)),
@@ -458,13 +527,8 @@ public class PetNotifier extends BaseNotifier {
             entry("Noon", new KcSource("Grotesque Guardians", 1.0 / 3_000)),
             entry("Olmlet", new Source() {
                 @Override
-                Double getProbability(Client client, KillCountService kcService) {
-                    // https://oldschool.runescape.wiki/w/Ancient_chest#Unique_drop_table
-                    int totalPoints = client.getVarbitValue(VarbitID.RAIDS_CLIENT_PARTYSCORE);
-                    if (totalPoints <= 0) {
-                        totalPoints = 26_025;
-                    }
-                    return 0.01 * (totalPoints / 8_676) / 53;
+                Double getProbability(Client client, KillCountService kcService, RaidTracker raidTracker) {
+                    return raidTracker.getXericPetProbability();
                 }
 
                 @Override
@@ -487,7 +551,7 @@ public class PetNotifier extends BaseNotifier {
             entry("Pet kraken", new KcSource("Kraken", 1.0 / 3_000)),
             entry("Pet penance queen", new Source() {
                 @Override
-                Double getProbability(Client client, KillCountService kcService) {
+                Double getProbability(Client client, KillCountService kcService, RaidTracker raidTracker) {
                     return 1.0 / 1_000;
                 }
 
@@ -511,7 +575,7 @@ public class PetNotifier extends BaseNotifier {
             entry("Smolcano", new KcSource("Zalcano", 1.0 / 2_250)),
             entry("Smol heredit", new Source() {
                 @Override
-                Double getProbability(Client client, KillCountService kcService) {
+                Double getProbability(Client client, KillCountService kcService, RaidTracker raidTracker) {
                     return 1.0 / 200;
                 }
 
@@ -521,18 +585,42 @@ public class PetNotifier extends BaseNotifier {
                     return lootRecord != null ? lootRecord.getQuantity(ItemID.DIZANAS_QUIVER_UNCHARGED) : null;
                 }
             }),
+            entry("Soup", new MultiSource() {
+                @Override
+                double[] getRates(Client client) {
+                    // https://oldschool.runescape.wiki/w/Soup#Drop_rates
+                    int lvl = client.getRealSkillLevel(Skill.SAILING);
+                    double portTasksRate = 1.0 / (6000 - 2850 * (lvl - 1) / 98.0);
+                    double seaChartingRate = 1.0 / 30_000;
+                    double barracudaRate = 1.0 / (lvl < 55 ? 5334 : lvl < 72 ? 3834 : 3000);
+                    double shipwreckRate = 1.0 / (lvl < 26 ? 800_000 : lvl < 35 ? 500_000 : lvl < 53 ? 300_000 : lvl < 64 ? 280_000 : lvl < 73 ? 275_000 : lvl < 80 ? 260_000 : lvl < 87 ? 230_000 : 160_000);
+                    double deepTrawlingRate = 1.0 / 360_000;
+                    double salvageStationRate = 1.0 / 800_000;
+                    double trimmingRate = 1.0 / 120_000;
+                    return new double[] { portTasksRate, seaChartingRate, barracudaRate, shipwreckRate, deepTrawlingRate, salvageStationRate, trimmingRate };
+                }
+
+                @Override
+                int[] getActions(Client client, KillCountService kcService) {
+                    int portTasksDone = client.getVarpValue(VarPlayerID.PORT_TASKS_COMPLETED);
+                    // TODO: implement more actions below
+                    int seaChartingDone = 0;
+                    int barracudaTrials = 0;
+                    int shipwreckSalvages = 0;
+                    int deepSeaTrawling = 0;
+                    int salvagesSorted = 0;
+                    int sailsTrimmed = 0;
+                    return new int[] { portTasksDone, seaChartingDone, barracudaTrials, shipwreckSalvages, deepSeaTrawling, salvagesSorted, sailsTrimmed };
+                }
+            }),
             entry("Sraracha", new KcSource("Sarachnis", 1.0 / 3_000)),
             entry("Tangleroot", new SkillSource(Skill.FARMING, 7_500, 119)), // mushrooms
             entry("Tiny tempor", new KcSource("Reward pool (Tempoross)", 1.0 / 8_000)),
             entry("Tumeken's guardian", new Source() {
                 @Override
-                Double getProbability(Client client, KillCountService kcService) {
-                    // https://oldschool.runescape.wiki/w/Chest_(Tombs_of_Amascut)#Tertiary_rewards
-                    int rewardPoints = client.getVarbitValue(VarbitID.RAIDS_CLIENT_PARTYSCORE);
-                    int raidLevels = Math.min(client.getVarbitValue(VarbitID.TOA_CLIENT_RAID_LEVEL), 550);
-                    int x = Math.min(raidLevels, 400);
-                    int y = Math.max(raidLevels - 400, 0);
-                    return 0.01 * rewardPoints / (350_000 - 700 * (x + y / 3)); // assume latest is representative
+                Double getProbability(Client client, KillCountService kcService, RaidTracker raidTracker) {
+                    double prob = raidTracker.getAmascutPetProbability();
+                    return prob > 0 ? prob : null;
                 }
 
                 @Override
@@ -550,6 +638,7 @@ public class PetNotifier extends BaseNotifier {
             entry("Vet'ion jr.", new MultiKcSource("Vet'ion", 1.0 / 1_500, "Calvar'ion", 1.0 / 2_800)),
             entry("Vorki", new KcSource("Vorkath", 1.0 / 3_000)),
             entry("Wisp", new KcSource("The Whisperer", 1.0 / 2_000)),
+            entry("Yami", new KcSource("Yama", 1.0 / 2_500)),
             entry("Youngllef", new MultiKcSource("Gauntlet", 1.0 / 2_000, "Corrupted Gauntlet", 1.0 / 800))
         );
     }

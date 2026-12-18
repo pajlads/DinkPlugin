@@ -7,20 +7,38 @@ import dinkplugin.message.NotificationBody;
 import dinkplugin.message.NotificationType;
 import dinkplugin.message.templating.Replacements;
 import dinkplugin.message.templating.Template;
+import dinkplugin.notifiers.data.AmascutMetadata;
+import dinkplugin.notifiers.data.AmascutPurpleNotificationData;
+import dinkplugin.notifiers.data.GroupBankContentsNotificationData;
 import dinkplugin.notifiers.data.LoginNotificationData;
 import dinkplugin.notifiers.data.Progress;
+import dinkplugin.notifiers.data.SerializedItemStack;
+import dinkplugin.util.RaidTracker;
 import dinkplugin.util.ConfigUtil;
+import dinkplugin.util.ItemUtils;
 import dinkplugin.util.SerializedPet;
 import dinkplugin.util.Utils;
 import lombok.extern.slf4j.Slf4j;
 import net.runelite.api.Experience;
 import net.runelite.api.GameState;
+import net.runelite.api.Item;
+import net.runelite.api.ItemContainer;
 import net.runelite.api.Skill;
+import net.runelite.api.WallObject;
+import net.runelite.api.annotations.Varbit;
+import net.runelite.api.events.VarbitChanged;
+import net.runelite.api.events.WidgetLoaded;
+import net.runelite.api.events.WallObjectSpawned;
+import net.runelite.api.gameval.InterfaceID;
+import net.runelite.api.gameval.InventoryID;
 import net.runelite.api.gameval.VarPlayerID;
 import net.runelite.api.gameval.VarbitID;
+import net.runelite.api.gameval.ObjectID;
 import net.runelite.client.callback.ClientThread;
 import net.runelite.client.config.ConfigManager;
+import net.runelite.client.game.ItemManager;
 import net.runelite.client.plugins.chatcommands.ChatCommandsPlugin;
+import net.runelite.client.util.QuantityFormatter;
 import org.apache.commons.lang3.StringUtils;
 import org.jetbrains.annotations.VisibleForTesting;
 
@@ -37,8 +55,14 @@ import java.util.concurrent.atomic.AtomicInteger;
 public class MetaNotifier extends BaseNotifier {
     static final @VisibleForTesting String RL_CHAT_CMD_PLUGIN_NAME = ChatCommandsPlugin.class.getSimpleName().toLowerCase();
     static final @VisibleForTesting int INIT_TICKS = 10; // 6 seconds after login
+    private static final int SARCOPHAGUS_WALL_ID = ObjectID.TOA_VAULT_BARRIER_PARENT;
+    private boolean isToaPurple = false;
+
+    private static final int[] TOA_CHEST_VARBS;
 
     private final AtomicInteger loginTicks = new AtomicInteger(-1);
+
+    private String cachedPlayerName;
 
     @Inject
     private ClientThread clientThread;
@@ -47,7 +71,13 @@ public class MetaNotifier extends BaseNotifier {
     private ConfigManager configManager;
 
     @Inject
+    private ItemManager itemManager;
+
+    @Inject
     private Gson gson;
+
+    @Inject
+    private RaidTracker raidTracker;
 
     @Override
     public boolean isEnabled() {
@@ -71,10 +101,115 @@ public class MetaNotifier extends BaseNotifier {
         }
     }
 
+    public void onWallObjectSpawned(WallObjectSpawned event) {
+        final WallObject wallObject = event.getWallObject();
+
+        if (wallObject.getId() != SARCOPHAGUS_WALL_ID) {
+            return;
+        }
+
+        if (isEnabled()) {
+            clientThread.invokeAtTickEnd(this::notifyPurpleAmascut);
+        }
+    }
+
     public void onTick() {
+        if (cachedPlayerName == null) {
+            cachedPlayerName = Utils.getPlayerName(client);
+        }
         if (loginTicks.getAndUpdate(i -> Math.max(-1, i - 1)) == 0 && isEnabled()) {
             clientThread.invokeLater(this::notifyLogin); // just 20ms later to be able to run client scripts cleanly
         }
+    }
+
+    public void reset() {
+        cachedPlayerName = null;
+    }
+
+    public void onVarbit(VarbitChanged event) {
+        if (event.getVarbitId() == VarbitID.TOA_VAULT_SARCOPHAGUS) {
+            isToaPurple = event.getValue() % 2 == 1;
+        }
+    }
+
+    public void onWidget(WidgetLoaded event) {
+        if (event.getGroupId() == InterfaceID.SHARED_BANK && isEnabled()) {
+            clientThread.invokeLater(this::notifyGroupStorage);
+        }
+    }
+
+    private void notifyGroupStorage() {
+        ItemContainer bank = client.getItemContainer(InventoryID.INV_GROUP_TEMP);
+        if (bank == null) return;
+
+        Item[] array = bank.getItems();
+        List<SerializedItemStack> items = new ArrayList<>(array.length);
+        long totalValue = 0;
+        for (Item i : array) {
+            if (i == null || i.getId() < 0) continue;
+
+            int itemId = ItemUtils.canonicalizeItem(itemManager, i.getId());
+            SerializedItemStack item = ItemUtils.stackFromItem(itemManager, itemId, i.getQuantity());
+            items.add(item);
+            totalValue += item.getTotalPrice();
+        }
+
+        // Fire notification
+        int slots = client.getVarpValue(VarPlayerID.IF3);
+        String playerName = Utils.getPlayerName(client);
+        Template message = Template.builder()
+            .replacementBoundary("%")
+            .template("%USERNAME% opened the GIM shared bank containing %ITEM_COUNT% items worth %TOTAL_VALUE% with %SLOT_COUNT% slots unlocked")
+            .replacement("%USERNAME%", Replacements.ofText(playerName))
+            .replacement("%ITEM_COUNT%", Replacements.ofText(String.valueOf(items.size())))
+            .replacement("%TOTAL_VALUE%", Replacements.ofText(QuantityFormatter.quantityToStackSize(totalValue)))
+            .replacement("%SLOT_COUNT%", Replacements.ofText(String.valueOf(slots)))
+            .replacement("%WORLD%", Replacements.ofText(String.valueOf(client.getWorld())))
+            .build();
+        var extra = new GroupBankContentsNotificationData(items, slots);
+        createMessage(false, NotificationBody.builder()
+            .type(NotificationType.GROUP_BANK_CONTENTS)
+            .text(message)
+            .extra(extra)
+            .playerName(playerName)
+            .build()
+        );
+    }
+
+    private void notifyPurpleAmascut() {
+        if (isToaPurple) {
+            isToaPurple = false; // prevent multiple notifications
+        } else {
+            return; // not notification worthy
+        }
+
+        // inspect multiloc to ensure local player is the recipient of the purple drop (s/o @rdutta)
+        for (@Varbit int varbitId : TOA_CHEST_VARBS) {
+            if (client.getVarbitValue(varbitId) == 2) {
+                // someone else in the party received the purple drop
+                return;
+            }
+        }
+
+        // Gather relevant data
+        AmascutMetadata data = AmascutMetadata.of(raidTracker);
+
+        // Fire notification
+        String playerName = Utils.getPlayerName(client);
+        Template message = Template.builder()
+            .replacementBoundary("%")
+            .template("%USERNAME% rolled a purple (unique) drop from Tombs of Amascut!")
+            .replacement("%USERNAME%", Replacements.ofText(playerName))
+            .replacement("%WORLD%", Replacements.ofText(String.valueOf(client.getWorld())))
+            .build();
+        var extra = new AmascutPurpleNotificationData(data.getParty(), data.getRewardPoints(), data.getRaidLevel(), data.getPurpleProbability());
+        createMessage(false, NotificationBody.builder()
+            .type(NotificationType.TOA_UNIQUE)
+            .text(message)
+            .extra(extra)
+            .playerName(playerName)
+            .build()
+        );
     }
 
     private void notifyLogin() {
@@ -121,6 +256,8 @@ public class MetaNotifier extends BaseNotifier {
 
         // Fire notification
         String playerName = Utils.getPlayerName(client);
+        cachedPlayerName = playerName;
+
         Template message = Template.builder()
             .replacementBoundary("%")
             .template("%USERNAME% logged into World %WORLD%")
@@ -151,10 +288,17 @@ public class MetaNotifier extends BaseNotifier {
 
     private void notifyLogout() {
         String playerName = Utils.getPlayerName(client);
+        // Fallback if playerName is null.
+        // It will use a cached player name which is set in notifyLogin.
+        if (playerName == null) {
+            playerName = cachedPlayerName;
+        }
+
         Template message = Template.builder()
             .replacementBoundary("%")
             .template("%USERNAME% logged out")
             .replacement("%USERNAME%", Replacements.ofText(playerName))
+            .replacement("%WORLD%", Replacements.ofText(String.valueOf(client.getWorld())))
             .build();
 
         createMessage(false, NotificationBody.builder()
@@ -163,6 +307,7 @@ public class MetaNotifier extends BaseNotifier {
             .playerName(playerName)
             .build()
         );
+        cachedPlayerName = null;
     }
 
     @VisibleForTesting
@@ -189,4 +334,10 @@ public class MetaNotifier extends BaseNotifier {
         return pets;
     }
 
+    static {
+        TOA_CHEST_VARBS = new int[] {
+            VarbitID.TOA_VAULT_CHEST_0, VarbitID.TOA_VAULT_CHEST_1, VarbitID.TOA_VAULT_CHEST_2, VarbitID.TOA_VAULT_CHEST_3,
+            VarbitID.TOA_VAULT_CHEST_4, VarbitID.TOA_VAULT_CHEST_5, VarbitID.TOA_VAULT_CHEST_6, VarbitID.TOA_VAULT_CHEST_7
+        };
+    }
 }

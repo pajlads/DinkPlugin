@@ -8,6 +8,8 @@ import dinkplugin.domain.SeasonalPolicy;
 import dinkplugin.message.templating.Replacements;
 import dinkplugin.message.templating.Template;
 import dinkplugin.notifiers.data.NotificationData;
+import dinkplugin.util.ConfigProxyAuth;
+import dinkplugin.util.ConfigProxyServer;
 import dinkplugin.util.ConfigUtil;
 import dinkplugin.util.DiscordProfile;
 import dinkplugin.util.Utils;
@@ -15,7 +17,6 @@ import dinkplugin.util.WorldUtils;
 import lombok.NonNull;
 import lombok.extern.slf4j.Slf4j;
 import net.runelite.api.Client;
-import net.runelite.api.WorldType;
 import net.runelite.api.clan.ClanChannel;
 import net.runelite.api.clan.ClanID;
 import net.runelite.client.callback.ClientThread;
@@ -55,6 +56,7 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.ScheduledExecutorService;
@@ -65,6 +67,13 @@ import java.util.stream.Collectors;
 @Slf4j
 @Singleton
 public class DiscordMessageHandler {
+
+    private static final MediaType JSON = MediaType.parse("application/json; charset=utf-8");
+    private static final Collection<String> NO_IMAGE_ENDPOINTS = Set.of(
+        "revolt.chat", "api.revolt.chat", "local.revolt.chat",
+        "stoat.chat", "api.stoat.chat", "local.stoat.chat",
+        "api.fluxer.app"
+    );
 
     private final Gson gson;
     private final Client client;
@@ -92,7 +101,9 @@ public class DiscordMessageHandler {
                 Request request = chain.request().newBuilder()
                     .header("User-Agent", DinkPlugin.USER_AGENT)
                     .build();
-                Interceptor.Chain updatedChain = chain;
+                Interceptor.Chain updatedChain = chain
+                    .withConnectTimeout(config.networkTimeout(), TimeUnit.SECONDS)
+                    .withReadTimeout(config.networkTimeout(), TimeUnit.SECONDS);
                 // Allow longer timeout when writing a screenshot file to overcome slow internet speeds
                 if (request.body() instanceof MultipartBody && Utils.hasImage((MultipartBody) request.body())) {
                     updatedChain = chain.withWriteTimeout(Math.max(config.imageWriteTimeout(), 0), TimeUnit.SECONDS);
@@ -118,6 +129,8 @@ public class DiscordMessageHandler {
                 }
                 return response;
             })
+            .proxySelector(new ConfigProxyServer(config))
+            .proxyAuthenticator(new ConfigProxyAuth(config))
             .build();
     }
 
@@ -150,15 +163,22 @@ public class DiscordMessageHandler {
     }
 
     private void sendToMultiple(Collection<HttpUrl> urls, NotificationBody<?> body, @Nullable RequestBody image) {
-        urls.forEach(url -> executor.execute(() -> sendMessage(url, injectThreadName(url, body, false), image, 0)));
+        urls.forEach(url -> {
+            RequestBody img = image == null || NO_IMAGE_ENDPOINTS.contains(url.host()) ? null : image;
+            executor.execute(() -> sendMessage(url, injectThreadName(url, body, false), img, 0));
+        });
     }
 
     private void sendMessage(HttpUrl url, NotificationBody<?> mBody, @Nullable RequestBody image, int attempt) {
         BiConsumer<NotificationBody<?>, Throwable> retry = (body, e) -> {
-            log.trace(String.format("Failed to send webhook message to %s on attempt %d", url, attempt), e);
+            String urlString = url.toString();
+            String censoredUrl = Utils.truncate(urlString, urlString.length() / 2) +
+                (urlString.length() > 20 ? urlString.substring(urlString.length() - urlString.length() / 20) : "");
+
+            log.trace("Failed to send webhook message to {} on attempt {}", urlString, attempt, e);
 
             if (attempt == 0) {
-                log.warn("There was an error sending the webhook message", e);
+                log.warn("There was an error sending the {} webhook message to {}", mBody.getType(), censoredUrl, e);
             }
 
             int maxRetries = config.maxRetries();
@@ -172,7 +192,7 @@ public class DiscordMessageHandler {
                     log.debug("Skipping retry attempts for failed webhook since base delay is not positive");
                 }
             } else if (maxRetries > 0) {
-                log.warn("Exhausted retry attempts when sending the webhook message", e);
+                log.warn("Exhausted retry attempts when sending the {} webhook message to {}", mBody.getType(), censoredUrl, e);
             } else {
                 log.debug("Skipping retry attempts for failed webhook since max retries is not positive");
             }
@@ -243,7 +263,7 @@ public class DiscordMessageHandler {
             }
         }
 
-        if (config.seasonalPolicy() != SeasonalPolicy.REJECT && !mBody.isSeasonalWorld() && client.getWorldType().contains(WorldType.SEASONAL)) {
+        if (config.seasonalPolicy() != SeasonalPolicy.REJECT && !mBody.isSeasonalWorld() && WorldUtils.isSeasonal(client)) {
             mBody = mBody.withSeasonalWorld(true);
         }
 
@@ -252,6 +272,10 @@ public class DiscordMessageHandler {
         if (config.includeLocation()) {
             if (mBody.getWorld() == null) {
                 builder.world(client.getWorld());
+            }
+
+            if (mBody.getWorldTypes() == null) {
+                builder.worldTypes(client.getWorldType());
             }
 
             if (mBody.getRegionId() == null) {
@@ -283,7 +307,8 @@ public class DiscordMessageHandler {
         if (config.discordRichEmbeds()) {
             builder.embeds(computeEmbeds(mBody, sendImage, config));
         } else {
-            builder.computedDiscordContent(mBody.getText().evaluate(false));
+            var prefix = mBody.isSeasonalWorld() ? "[Seasonal] " : "";
+            builder.computedDiscordContent(prefix + mBody.getText().evaluate(false));
         }
 
         return builder.build();
@@ -319,15 +344,43 @@ public class DiscordMessageHandler {
         return mBody;
     }
 
-    private MultipartBody createBody(NotificationBody<?> mBody, @Nullable RequestBody image) {
-        MultipartBody.Builder requestBody = new MultipartBody.Builder()
-            .setType(MultipartBody.FORM)
-            .addFormDataPart("payload_json", gson.toJson(mBody));
+    private RequestBody createBody(NotificationBody<?> mBody, @Nullable RequestBody image) {
+        String payload = gson.toJson(mBody);
+
         if (image != null) {
-            String screenshotFileName = mBody.getType().getScreenshot();
-            requestBody.addFormDataPart("file", screenshotFileName, image);
+            String screenshotFileName = computeScreenshotName(config.screenshotFilenameTemplate(), mBody);
+            return new MultipartBody.Builder()
+                .setType(MultipartBody.FORM)
+                .addFormDataPart("payload_json", payload)
+                .addFormDataPart("file", screenshotFileName, image)
+                .build();
         }
-        return requestBody.build();
+
+        return RequestBody.create(JSON, payload);
+    }
+
+    private static String computeScreenshotName(String template, NotificationBody<?> mBody) {
+        String screenshotFileName = mBody.getType().getScreenshot();
+        if (StringUtils.isBlank(template)) {
+            return screenshotFileName;
+        }
+
+        String evaluated = Template.builder()
+            .template(template.trim())
+            .replacementBoundary("%")
+            .replacement("%USERNAME%", Replacements.ofText(mBody.getPlayerName()))
+            .replacement("%TYPE%", Replacements.ofText(mBody.getType().getTitle()))
+            .replacement("%CLAN%", Replacements.ofText(mBody.getClanName()))
+            .build()
+            .evaluate(false);
+
+        screenshotFileName = Utils.sanitize(evaluated).replaceAll("[^a-zA-Z0-9._-]+", "_");
+
+        if (!screenshotFileName.endsWith(".png")) {
+            screenshotFileName += ".png";
+        }
+
+        return screenshotFileName;
     }
 
     /**
@@ -387,7 +440,7 @@ public class DiscordMessageHandler {
         Author author = Author.builder()
             .name(body.getPlayerName())
             .url(playerLookupService.getPlayerUrl(body.getPlayerName()))
-            .iconUrl(Utils.getChatBadge(body.getAccountType(), body.isSeasonalWorld()))
+            .iconUrl(Utils.getChatBadge(body.getAccountType(), body.isSeasonalWorld(), config))
             .build();
         Footer footer = StringUtils.isBlank(footerText) ? null : Footer.builder()
             .text(Utils.truncate(footerText, Embed.MAX_FOOTER_LENGTH))
@@ -405,7 +458,7 @@ public class DiscordMessageHandler {
                 .color(config.embedColor())
                 .title(Utils.truncate(body.isSeasonalWorld() ? "[Seasonal] " + title : title, Embed.MAX_TITLE_LENGTH))
                 .description(Utils.truncate(body.getText().evaluate(config.discordRichEmbeds()), Embed.MAX_DESCRIPTION_LENGTH))
-                .image(screenshot ? new Embed.UrlEmbed("attachment://" + type.getScreenshot()) : null)
+                .image(screenshot ? new Embed.UrlEmbed("attachment://" + computeScreenshotName(config.screenshotFilenameTemplate(), body)) : null)
                 .thumbnail(new Embed.UrlEmbed(thumbnail))
                 .fields(extra != null ? extra.getFields() : Collections.emptyList())
                 .footer(footer)

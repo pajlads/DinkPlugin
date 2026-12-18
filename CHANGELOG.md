@@ -1,5 +1,199 @@
 ## Unreleased
 
+- Bugfix: Evaluate new text tags in game messages. (#1056)
+
+## 1.15.4
+
+- Bugfix: Avoid reporting a Fractured Archive loot kill count one too high. (#1051)
+
+## 1.15.3
+
+- Bugfix: Treat deaths on hardcore worlds as following hardcore group ironman rules. (#1048)
+- Bugfix: Notify for TFA completions and personal best times. (#1047)
+- Dev: Add `worldTypes` to notification metadata when location is included. (#1040)
+- Dev: Automatically use server loot event for more recent NPCs. (#1046)
+- Dev: Add raid party members to Fractured Archive loot notification metadata. (#1045)
+
+## 1.15.2
+
+- Dev: Support item prices that exceed 2,147,483,647. (#1020, #1025)
+
+## 1.15.1
+
+- Minor: Add agility lap count milestone notifications to the Kill Count notifier. (#1011)
+- Minor: Add `%WORLD%` template variable for all notifiers. (#1017)
+- Bugfix: Restore TOA purple notifications to metadata endpoint when party score is unknown. (#1014)
+- Bugfix: Disable notifications for deep sea trawling paint until we can distinguish Angler's paint. (#1018)
+- Dev: Populate item ID in collection notification metadata based on player inventory. (#1016)
+
+## 1.15.0
+
+- Minor: Infer better prices for Araxxor uniques and Doom cloth. (#992)
+- Minor: Add `%COMBINED%` variable for group storage notifications. (#973)
+- Minor: Calculate Soup pet luck based on port task completions. (#985)
+- Minor: Add loot notifications for rare deep sea trawling drops. (#971)
+- Minor: Add exchanged items to the trade notification message template. (#962)
+- Bugfix: Sanitize chat messages for new `@` color codes. (#1005)
+- Bugfix: Fix TOA pet rarity calculation. (#987)
+- Bugfix: Calculate olmlet pet rarity accounting for multiple unique rolls and group weighting. (#991)
+- Dev: Add raid metadata for TOA loot notifications. (#978)
+
+## 1.14.4
+
+- Bugfix: Allow Mortimer slayer task completions to trigger notifications. (#983)
+- Bugfix: Use server loot event for Mad Angel drops. (#982)
+- Bugfix: Treat deaths in the clan hall as safe. (#974)
+
+## 1.14.3
+
+- Bugfix: Use server loot event for Maggot King drops. (#960)
+- Dev: Exclude proxy settings from config export or import. (#955)
+- Dev: Switch back to `standard` builds for hub submissions. (#954)
+- Dev: Add gradle `run` task and `logback-test.xml`. (#957)
+
+## 1.14.2
+
+- Dev: Temporarily switch to `gradle` build method. (#952)
+
+## 1.14.1
+
+- Minor: Add rarity of Maggot marquess for pet notifications. (#950)
+- Minor: Add config option to allow ignoring duplicate pets. (#940)
+- Bugfix: Prevent classification of newly introduced pets as previously owned. (#941)
+
+## 1.14.0
+
+- Minor: Enable the leagues notifier for Demonic Pacts. (#932, #933)
+- Bugfix: Prevent double notifications to metadata webhook upon TOA Purple Loot. (#930, #934)
+
+## 1.13.2
+
+- Bugfix: Fire loot notifications from sailing NPCs. (#921)
+- Bugfix: Restore logout notifications for metadata endpoint. (#919)
+
+## 1.13.1
+
+- Bugfix: Avoid sending shared bank metadata notifications to the primary webhook URL. (#907)
+
+## 1.13.0
+
+- Minor: Add basic support for Fluxer webhooks. (#896)
+- Minor: Add Demonic Brutus as a drop source to Beef for luck calculation. (#897)
+- Minor: Add `%PET%` template variable to inject the obtained pet name if known. (#899)
+- Minor: Add setting to adjust the base network timeout seconds. (#904)
+- Minor: Allow routing Dink notifications through a HTTPS proxy server. (#859)
+- Bugfix: Updated PoH regions after their locations were moved in-game. (#903)
+- Dev: Send GIM shared bank contents to the custom metadata webhook upon opening the storage interface. (#895)
+
+## 1.12.1
+
+- Minor: Include Beef pet name in pet notifications. (#891)
+
+## 1.12.0
+
+- Minor: Allow `%USERNAME%` placeholder in user-configurable patterns for the chat notifier. (#887)
+- Minor: Add `[Seasonal]` prefix for notifications without rich embeds on seasonal worlds. (#886)
+- Minor: Add basic support for Stoat webhooks. (#883)
+- Minor: Include loot screenshots for allowlisted items under the min value threshold. (#882)
+- Dev: Request bodies without a screenshot are now sent as `application/json` instead of `multipart/form-data`. (#883)
+- Dev: Mock initialize `config.customPlayerBadge` in tests. (#884)
+
+## 1.11.24
+
+- Bugfix: Fix missing Soup pet notifications due to faulty rarity logic. (#876)
+
+## 1.11.23
+
+- Minor: Allow customizing screenshot filenames so Discord mobile alerts are more informative. (#847)
+- Bugfix: Fire notifications from Deadman: Annihilation when seasonal policy is not set to `Off`. (#872)
+
+## 1.11.22
+
+- Bugfix: Ensure local player is not reported as the PKer for death notifications. (#857)
+- Dev: Fire a `PluginMessage` whenever a Dink notification is triggered (experimental). (#836)
+
+## 1.11.21
+
+- Minor: Christmas. (#855)
+
+## 1.11.20
+
+- Bugfix: Fire collection log notifications even if character summary tab was never selected to initialize rank thresholds. (#850)
+- Bugfix: Update fallback number of collection log slots. (#849)
+
+## 1.11.19
+
+- Minor: Include Soup pet name in pet notifications. (#844)
+- Bugfix: Prevent always-dropped items from appearing as rare due to RDT overlap. (#843)
+
+## 1.11.18
+
+- Minor: Add `%COUNT%` template variable for loot notifier to display killcount when rich embeds are disabled. (#840)
+- Minor: Allow custom author badge image in Discord rich embeds. (#834)
+- Minor: Add configurable minimum level to warrant a screenshot for skill notifier. (#833)
+- Minor: Add drop source denylist for loot notifier. (#835)
+- Minor: Add configurable denylist for collection log notifier. (#832)
+
+## 1.11.17
+
+- Minor: Unhide the leagues webhook URL for seasonal usage. (#825)
+
+## 1.11.16
+
+- Minor: Add (Corrupted) Gauntlet as a configurable safe death exception. (#819)
+- Minor: Fire kill count notifications for Obor and Bryophyta chest openings. (#820)
+- Bugfix: Identify Grid Master worlds if world selector was not opened. (#822)
+- Dev: Designate Grid Master as a `seasonalWorld` in notification metadata. (#818)
+
+## 1.11.15
+
+- Bugfix: Correctly identify Grid Master worlds. (#816)
+
+## 1.11.14
+
+- Bugfix: Fire notifications from Grid Master worlds when seasonal policy is not set to `Off`. (#814)
+
+## 1.11.13
+
+- Minor: Report rarity and luck for Dom pet drops. (#795)
+- Bugfix: Capture pet name from collection widget in case chat message is disabled. (#778)
+- Bugfix: Fire loot notifications for Hallowed Sepulchre after loot tracker change. (#789)
+
+## 1.11.12
+
+- Minor: Include Dom pet name in pet notifications. (#783)
+- Bugfix: Obtain pet name from alternative clan message format. (#777)
+- Bugfix: Fire notifications for Hespori loot. (#780)
+- Bugfix: Fix Grand Exchange taxes for items valued between 50 and 100 gp. (#775)
+- Dev: Allow updating embed color from Dink config import. (#782)
+
+## 1.11.11
+
+- Bugfix: Delay grand exchange notifications while welcome screen is visible. (#763)
+- Bugfix: Allow commas and semicolons in chat notifier message patterns. (#761)
+- Bugfix: Allow external plugins to trigger notifications off of the client thread again. (#759)
+- Bugfix: Avoid sending TOA unique message to primary webhook when metadata webhook is absent. (#756)
+
+## 1.11.10
+
+- Minor: Add loot notification for Pharaoh's sceptre. (#742)
+- Minor: Update formula for Grand Exchange tax after Jagex change. (#743)
+- Bugfix: Ensure Gilded collection log rank threshold is not set to zero. (#750)
+- Bugfix: Fire loot notifications for (Corrupted) Gauntlet after loot tracker change. (#746)
+- Dev: Notify metadata handler upon rolling a TOA purple chest. (#740)
+
+## 1.11.9
+
+- Minor: Add drop rate of Yami pet for luck calculations. (#736)
+- Minor: Parse slayer kill log for more accurate kill count reporting. (#718)
+- Bugfix: Fire loot notifications for Yama. (#734)
+
+## 1.11.8
+
+- Minor: Add Hueycoatl pet data to PetNotifier. (#719)
+- Minor: Update Kill Count Notifier to respect Yama "success" message. (#728)
+- Minor: Include Yami pet name in pet notifications. (#730)
+
 ## 1.11.7
 
 - Dev: Migrate to GameVal constants defined by Jagex. (#705)

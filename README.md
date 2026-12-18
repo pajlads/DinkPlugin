@@ -28,7 +28,7 @@ To use this plugin, a webhook URL is required; you can obtain one from Discord w
 - [Slayer](#slayer): Send a webhook message upon completing a slayer task (with a customizable point threshold)
 - [Quests](#quests): Send a webhook message upon completing a quest
 - [Clue Scrolls](#clue-scrolls): Send a webhook message upon solving a clue scroll (with customizable tier/value thresholds)
-- [Kill Count](#kill-count): Send a webhook message upon defeating a boss (with special configuration for personal best times)
+- [Kill Count](#kill-count): Send a webhook message upon defeating a boss (with special configuration for personal best times) or reaching an agility lap count milestone
 - [Combat Achievements](#combat-achievements): Send a webhook message upon completing a combat task (with customizable tier threshold)
 - [Achievement Diaries](#achievement-diary): Send a webhook message upon completing an achievement diary (with customizable difficulty threshold)
 - [Pet](#pet): Send a webhook message upon receiving a pet
@@ -194,6 +194,8 @@ contain some words that will be replaced with in-game values.
 
 `%USERNAME%` will be replaced with the username of the player.
 
+`%WORLD%` will be replaced with the active world of the player.
+
 ### Death:
 
 `%VALUELOST%` will be replaced with the price of the items you lost. If you died in PvP, `%PKER%` will be replaced with the name of your killer.
@@ -230,6 +232,9 @@ Note: `%COMPLETED%` may not be populated if the [Character Summary](https://olds
 
 `%SOURCE%` will be replace with the source that dropped or gave the loot
 
+`%COUNT%` will be replaced with the source kill count, or `unknown` if it could not be determined.
+This field is already included as a rich embed field, so it is meant for users who disabled rich embeds.
+
 ### Slayer:
 
 `%TASK%` will be replaced with the task that you have completed. E.g. `50 monkeys`
@@ -254,9 +259,9 @@ Note: `%COMPLETED%` may not be populated if the [Character Summary](https://olds
 
 ### Kill Count:
 
-`%BOSS%` will be replaced with the boss name (be it the NPC, raid, etc.)
+`%BOSS%` will be replaced with the boss name (be it the NPC, raid, agility course, etc.)
 
-`%COUNT%` will be replaced with the kill count (or, generically: completion count)
+`%COUNT%` will be replaced with the kill count (or, generically: completion count / lap count)
 
 ### Combat Achievements:
 
@@ -289,6 +294,8 @@ If the task completion unlocked rewards for a tier, `%COMPLETED%` will be replac
 ### Pet:
 
 `%GAME_MESSAGE%` will be replaced with the game message associated with this type of pet drop
+
+`%PET%` will be replaced with the pet name if available
 
 ### Speedrunning:
 
@@ -341,7 +348,8 @@ Each of these events can be independently enabled or disabled in the notifier se
 
 The chat notifier enables notifications for messages that are otherwise not covered by our other notifiers.
 
-You can customize the message patterns to your liking (`*` is a wildcard), and specify which types of messages to check (e.g., game, trade, clan notification, user chat).
+You can customize the message patterns to your liking (`*` is a wildcard, and each message pattern should be on a separate line within the config input box),
+and specify which types of messages to check (e.g., game, trade, clan notification, user chat).
 
 `%MESSAGE%` will be replaced with the chat message the matched one of the patterns.
 
@@ -349,13 +357,49 @@ You can customize the message patterns to your liking (`*` is a wildcard), and s
 
 ### External Plugins:
 
+#### Inbound
+
 Other external plugins can request Dink fire webhook notifications.
 
 You can enable this functionality via `External Plugin Requests > Enable External Plugin Notifications`.
 
+#### Outbound
+
+Dink fires a `PluginMessage` whenever a notification is triggered, which allows other hub plugins to react to our event logic.
+
+Note: These outbound notifications are dependent on the user's Dink configuration
+(e.g., a 1 gp loot drop won't trigger a `PluginMessage` if the user has set the `Loot > Min Loot Value` to a higher threshold).
+
+Warning: this feature is _experimental_, so its behavior may change at any time.
+For example, our long-term goal is to provide a custom side-panel where users can configure endpoint-specific notifier settings,
+but this will complicate our logic for alerting other hub plugins upon notifications
+(since varying settings of the same notifier may only trigger a subset of URLs).
+
 ### Metadata:
 
 On login, Dink can submit a character summary containing data that spans multiple notifiers to a custom webhook handler (configurable in the `Advanced` section). This login notification is delayed by at least 5 seconds in order to gather all of the relevant data.
+
+## Projects Using Dink
+
+If you intend to share a Discord webhook link to other Dink users, we recommend you use [our official Webhook Filter service](https://dink.pajlada.se/) so you can control an allowlist/denylist of which players can post notifications to your channel (e.g., if a player leaves your clan).
+For increased privacy, you can deploy your own instance of this Cloudflare Worker as explained in the [GitHub repo](https://github.com/pajlads/dink-url-manager).
+
+&nbsp;
+
+Dink also powers a variety of third-party projects including:
+
+- [Watchdog](https://github.com/adamk33n3r/runelite-watchdog): RuneLite hub plugin that can trigger custom Dink notifications
+- [Leppunen's Dink Handler](https://git.ivr.fi/Leppunen/runelite-dink-api): JS-based (Fastify) webhook handler that forwards Dink notifications to a Twitch chatbot
+- [Zneix's Dink filter](https://github.com/zneix/dink-filter): Golang-based application that applies custom logic before forwarding Dink notifications
+- [Swap's Webhook Handler](https://github.com/jdanthdavis/custom-dink-webhook): Cloudflare Worker that applies custom logic before forwarding Dink notifications
+- [Danbot](https://github.com/DanbisDev/Danbot-Webserver): Python-based (Flask) Discord bot that parses Dink notifications
+- [stabiliserver](https://github.com/Fuzznip/stabiliserver): Python-based (FastAPI) Discord bot that parses Dink notifications
+- [RuneDiary](https://www.runediary.com/): Online adventure log powered by Dink
+- [OSRS Loot Tracker](https://osrsloottracker.com/): Discord bot that logs Dink notifications in a Google spreadsheet
+- [Cast OSRS](https://github.com/jgresham/cast-osrs): Forwards Dink notifications to a decentralized social media community on Farcaster
+- [WCHB](https://wchb.net/): Web app that uses Dink loot notifications to reroll OSRS drops and track the resulting loot in an alternate timeline
+
+_Want your project listed here? Feel free to open an [issue](https://github.com/pajlads/DinkPlugin/issues/new/choose)!_
 
 ## Credits
 

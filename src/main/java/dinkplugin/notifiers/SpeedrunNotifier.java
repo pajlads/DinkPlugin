@@ -22,7 +22,7 @@ public class SpeedrunNotifier extends BaseNotifier {
     @Override
     public boolean isEnabled() {
         // intentionally doesn't call super as WorldUtils.isIgnoredWorld includes speedrunning
-        return config.notifySpeedrun() && accountPassesConfig();
+        return config.notifySpeedrun() && accountTracker.hasValidState();
     }
 
     @Override
@@ -60,6 +60,7 @@ public class SpeedrunNotifier extends BaseNotifier {
             .replacement("%QUEST%", Replacements.ofWiki(questName))
             .replacement("%TIME%", Replacements.ofText(duration))
             .replacement("%BEST%", Replacements.ofText(pb))
+            .replacement("%WORLD%", Replacements.ofText(String.valueOf(client.getWorld())))
             .build();
 
         // Reformat the durations for the extra object

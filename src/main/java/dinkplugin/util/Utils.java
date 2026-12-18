@@ -58,12 +58,18 @@ import java.util.concurrent.ExecutorService;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.regex.Pattern;
+import java.util.regex.PatternSyntaxException;
 
 @Slf4j
 @UtilityClass
 public class Utils {
 
     public static final String WIKI_IMG_BASE_URL = "https://oldschool.runescape.wiki/images/";
+
+    /**
+     * @see Text#removeTags(String)
+     */
+    private static final Pattern TAG_REGEXP = Pattern.compile("<(?!lt|gt)[^>]*>");
 
     public final Color GREEN = ColorUtil.fromHex("006c4c"); // dark shade of PINK in CIELCh_uv color space
     public final Color PINK = ColorUtil.fromHex("#f40098"); // analogous to RED in CIELCh_uv color space
@@ -72,8 +78,8 @@ public class Utils {
     private final char ELLIPSIS = '\u2026'; // '…'
 
     @VisibleForTesting
-    public final @VarCStr int TOA_MEMBER_NAME = 1099, TOB_MEMBER_NAME = 330;
-    private final int TOA_PARTY_MAX_SIZE = 8, TOB_PARTY_MAX_SIZE = 5;
+    public final @VarCStr int TOA_MEMBER_NAME = 1099, TOB_MEMBER_NAME = 330, TFA_MEMBER_NAME = 1573;
+    private final int TOA_PARTY_MAX_SIZE = 8, TOB_PARTY_MAX_SIZE = 5, TFA_PARTY_MAX_SIZE = 8;
 
     /**
      * Custom padding for applying SHA-256 to a long.
@@ -106,7 +112,15 @@ public class Utils {
 
     public String sanitize(String str) {
         if (str == null || str.isEmpty()) return "";
-        return Text.removeTags(str.replace("<br>", "\n")).replace('\u00A0', ' ').trim();
+        String unescaped = str.replace('\u00A0', ' ')
+            .replace("<br>", "\n")
+            .replace("<n>", "\n")
+            .replace("<nbh>", "-")
+            .replace("<at>", "@");
+        return TAG_REGEXP.matcher(unescaped).replaceAll("")
+            .replace("<lt>", "<")
+            .replace("<gt>", ">")
+            .trim();
     }
 
     /**
@@ -128,6 +142,7 @@ public class Utils {
      * @see DinkPluginConfig#lootItemAllowlist()
      * @see DinkPluginConfig#lootItemDenylist()
      */
+    @Nullable
     public Pattern regexify(@NotNull String pattern) {
         final int len = pattern.length();
         final StringBuilder sb = new StringBuilder(len + 2 + 4);
@@ -152,7 +167,12 @@ public class Utils {
             sb.append('$');
         }
 
-        return Pattern.compile(sb.toString(), Pattern.CASE_INSENSITIVE);
+        try {
+            return Pattern.compile(sb.toString(), Pattern.CASE_INSENSITIVE);
+        } catch (PatternSyntaxException e) {
+            log.warn("Failed to parse pattern: {}", pattern, e);
+            return null;
+        }
     }
 
     /**
@@ -190,7 +210,11 @@ public class Utils {
     }
 
     @Nullable
-    public String getChatBadge(@NotNull AccountType type, boolean seasonal) {
+    public String getChatBadge(@NotNull AccountType type, boolean seasonal, DinkPluginConfig config) {
+        String customBadge = config.customPlayerBadge();
+        if (!customBadge.isBlank()) {
+            return customBadge;
+        }
         if (seasonal) {
             return WIKI_IMG_BASE_URL + "Leagues_chat_badge.png";
         }
@@ -226,6 +250,9 @@ public class Utils {
             case "Theatre of Blood: Entry Mode":
             case "Theatre of Blood: Hard Mode":
                 return Utils.getBloodTheatreParty(client);
+            case "Fractured Archive":
+            case "The Fractured Archive":
+                return Utils.getFracturedArchiveParty(client);
             default:
                 return null;
         }
@@ -248,12 +275,16 @@ public class Utils {
         return names;
     }
 
-    private Collection<String> getAmascutTombsParty(@NotNull Client client) {
+    public Collection<String> getAmascutTombsParty(@NotNull Client client) {
         return getVarcStrings(client, TOA_MEMBER_NAME, TOA_PARTY_MAX_SIZE);
     }
 
     private Collection<String> getBloodTheatreParty(@NotNull Client client) {
         return getVarcStrings(client, TOB_MEMBER_NAME, TOB_PARTY_MAX_SIZE);
+    }
+
+    public Collection<String> getFracturedArchiveParty(@NotNull Client client) {
+        return getVarcStrings(client, TFA_MEMBER_NAME, TFA_PARTY_MAX_SIZE);
     }
 
     private List<String> getVarcStrings(@NotNull Client client, @VarCStr final int initialVarcId, final int maxSize) {

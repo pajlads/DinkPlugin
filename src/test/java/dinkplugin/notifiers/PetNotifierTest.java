@@ -56,6 +56,7 @@ class PetNotifierTest extends MockedNotifierTest {
         // init config mocks
         when(config.notifyPet()).thenReturn(true);
         when(config.petSendImage()).thenReturn(false);
+        when(config.petIncludeDuplicates()).thenReturn(true);
         when(config.petNotifyMessage()).thenReturn("%USERNAME% got a pet");
     }
 
@@ -66,6 +67,7 @@ class PetNotifierTest extends MockedNotifierTest {
 
         // send fake message
         notifier.onChatMessage("You feel something weird sneaking into your backpack.");
+        notifier.onChatMessage("Your new pet has been automatically insured. If lost, it can be reclaimed from Probita in Ardougne.");
         IntStream.rangeClosed(0, MAX_TICKS_WAIT).forEach(i -> notifier.onTick());
 
         // verify handled
@@ -73,7 +75,7 @@ class PetNotifierTest extends MockedNotifierTest {
             PRIMARY_WEBHOOK_URL,
             false,
             NotificationBody.builder()
-                .extra(new PetNotificationData(null, null, false, null, null, null, null))
+                .extra(new PetNotificationData(null, null, false, false, null, null, null))
                 .text(buildTemplate(PLAYER_NAME + " feels something weird sneaking into their backpack"))
                 .type(NotificationType.PET)
                 .build()
@@ -138,6 +140,34 @@ class PetNotifierTest extends MockedNotifierTest {
     }
 
     @Test
+    void testNotifyPetTemplate() {
+        String petName = "TzRek-Jad";
+        int itemId = ItemID.JAD_PET;
+
+        // prepare mocks
+        when(config.petNotifyMessage()).thenReturn("%USERNAME% got %PET%");
+        when(itemSearcher.findItemId("Tzrek-jad")).thenReturn(itemId);
+        when(client.getVarbitValue(VarbitID.OPTION_COLLECTION_NEW_ITEM)).thenReturn(1);
+
+        // send fake message
+        notifier.onChatMessage("You have a funny feeling like you're being followed.");
+        notifier.onChatMessage("New item added to your collection log: " + petName);
+        IntStream.rangeClosed(0, MAX_TICKS_WAIT).forEach(i -> notifier.onTick());
+
+        // verify handled with pet name in template
+        verifyCreateMessage(
+            PRIMARY_WEBHOOK_URL,
+            false,
+            NotificationBody.builder()
+                .extra(new PetNotificationData(petName, null, false, false, 1.0 / 200, null, null))
+                .text(buildTemplate(PLAYER_NAME + " got TzRek-Jad"))
+                .thumbnailUrl(ItemUtils.getItemImageUrl(itemId))
+                .type(NotificationType.PET)
+                .build()
+        );
+    }
+
+    @Test
     void testNotifyLostExistingCollection() {
         String petName = "TzRek-Jad";
         int itemId = ItemID.JAD_PET;
@@ -182,7 +212,7 @@ class PetNotifierTest extends MockedNotifierTest {
             PRIMARY_WEBHOOK_URL,
             false,
             NotificationBody.builder()
-                .extra(new PetNotificationData(petName, null, false, null, 1.0 / 200, null, null))
+                .extra(new PetNotificationData(petName, null, false, true, 1.0 / 200, null, null))
                 .text(buildTemplate(PLAYER_NAME + " got a pet"))
                 .thumbnailUrl(ItemUtils.getItemImageUrl(itemId))
                 .type(NotificationType.PET)
@@ -231,7 +261,7 @@ class PetNotifierTest extends MockedNotifierTest {
             PRIMARY_WEBHOOK_URL,
             false,
             NotificationBody.builder()
-                .extra(new PetNotificationData(null, null, false, null, null, null, null))
+                .extra(new PetNotificationData(null, null, false, true, null, null, null))
                 .text(buildTemplate(PLAYER_NAME + " got a pet"))
                 .thumbnailUrl(ItemUtils.getItemImageUrl(itemId))
                 .type(NotificationType.PET)
@@ -270,7 +300,7 @@ class PetNotifierTest extends MockedNotifierTest {
             PRIMARY_WEBHOOK_URL,
             false,
             NotificationBody.builder()
-                .extra(new PetNotificationData(petName, "50 killcount", false, null, 1.0 / 200, null, null))
+                .extra(new PetNotificationData(petName, "50 killcount", false, true, 1.0 / 200, null, null))
                 .text(buildTemplate(PLAYER_NAME + " got a pet"))
                 .thumbnailUrl(ItemUtils.getItemImageUrl(itemId))
                 .type(NotificationType.PET)
@@ -308,7 +338,41 @@ class PetNotifierTest extends MockedNotifierTest {
             PRIMARY_WEBHOOK_URL,
             false,
             NotificationBody.builder()
-                .extra(new PetNotificationData(petName, "50 killcount", false, null, 1.0 / 200, null, null))
+                .extra(new PetNotificationData(petName, "50 killcount", false, true, 1.0 / 200, null, null))
+                .text(buildTemplate(PLAYER_NAME + " got a pet"))
+                .thumbnailUrl(ItemUtils.getItemImageUrl(itemId))
+                .type(NotificationType.PET)
+                .build()
+        );
+    }
+
+    @Test
+    void testNotifyClanUnsired() {
+        String petName = "Abyssal orphan";
+        int itemId = ItemID.ABYSSALSIRE_PET;
+
+        // prepare mocks
+        when(itemSearcher.findItemId(petName)).thenReturn(itemId);
+
+        // send fake message
+        notifier.onChatMessage("You have a funny feeling like you're being followed.");
+        notifier.onTick();
+
+        notifier.onClanNotification(
+            String.format(
+                "[ClanName] %s feels like she's acquired something special: %s",
+                PLAYER_NAME,
+                petName
+            )
+        );
+        IntStream.range(0, MAX_TICKS_WAIT).forEach(i -> notifier.onTick());
+
+        // verify handled
+        verifyCreateMessage(
+            PRIMARY_WEBHOOK_URL,
+            false,
+            NotificationBody.builder()
+                .extra(new PetNotificationData(petName, null, false, true, 1 / 25.6 / 100, null, null))
                 .text(buildTemplate(PLAYER_NAME + " got a pet"))
                 .thumbnailUrl(ItemUtils.getItemImageUrl(itemId))
                 .type(NotificationType.PET)
@@ -333,7 +397,7 @@ class PetNotifierTest extends MockedNotifierTest {
             "https://example.com",
             false,
             NotificationBody.builder()
-                .extra(new PetNotificationData(null, null, false, null, null, null, null))
+                .extra(new PetNotificationData(null, null, false, true, null, null, null))
                 .text(buildTemplate(PLAYER_NAME + " has a funny feeling like they're being followed"))
                 .type(NotificationType.PET)
                 .build()
@@ -378,7 +442,7 @@ class PetNotifierTest extends MockedNotifierTest {
             PRIMARY_WEBHOOK_URL,
             false,
             NotificationBody.builder()
-                .extra(new PetNotificationData(null, null, false, null, null, null, null))
+                .extra(new PetNotificationData(null, null, false, true, null, null, null))
                 .text(buildTemplate(PLAYER_NAME + " got a pet"))
                 .type(NotificationType.PET)
                 .build()
@@ -390,9 +454,24 @@ class PetNotifierTest extends MockedNotifierTest {
         // update mocks
         when(config.seasonalPolicy()).thenReturn(SeasonalPolicy.REJECT);
         when(client.getWorldType()).thenReturn(EnumSet.of(WorldType.SEASONAL));
+        worldTracker.onWorldChange();
 
         // send fake message
         notifier.onChatMessage("You feel something weird sneaking into your backpack.");
+        IntStream.rangeClosed(0, MAX_TICKS_WAIT).forEach(i -> notifier.onTick());
+
+        // ensure no notification occurred
+        verify(messageHandler, never()).createMessage(any(), anyBoolean(), any());
+    }
+
+    @Test
+    void testIgnoreDuplicate() {
+        // update mocks
+        when(config.petIncludeDuplicates()).thenReturn(false);
+        when(config.petNotifyMessage()).thenReturn("%USERNAME% %GAME_MESSAGE%");
+
+        // send fake message
+        notifier.onChatMessage("You have a funny feeling like you would have been followed...");
         IntStream.rangeClosed(0, MAX_TICKS_WAIT).forEach(i -> notifier.onTick());
 
         // ensure no notification occurred
@@ -414,7 +493,7 @@ class PetNotifierTest extends MockedNotifierTest {
             PRIMARY_WEBHOOK_URL,
             false,
             NotificationBody.builder()
-                .extra(new PetNotificationData(null, null, false, null, null, null, null))
+                .extra(new PetNotificationData(null, null, false, true, null, null, null))
                 .text(buildTemplate(PLAYER_NAME + " got a pet"))
                 .type(NotificationType.PET)
                 .build()
@@ -438,7 +517,7 @@ class PetNotifierTest extends MockedNotifierTest {
             PRIMARY_WEBHOOK_URL,
             false,
             NotificationBody.builder()
-                .extra(new PetNotificationData(null, null, false, null, null, null, null))
+                .extra(new PetNotificationData(null, null, false, true, null, null, null))
                 .text(buildTemplate(PLAYER_NAME + " got a pet"))
                 .type(NotificationType.PET)
                 .build());
@@ -450,6 +529,7 @@ class PetNotifierTest extends MockedNotifierTest {
         when(config.nameFilterMode()).thenReturn(FilterMode.DENY);
         when(config.deniedAccountTypes()).thenReturn(EnumSet.of(AccountType.GROUP_IRONMAN));
         settingsManager.init();
+        accountTracker.init();
 
         // send fake message
         notifier.onChatMessage("You feel something weird sneaking into your backpack.");
@@ -465,6 +545,7 @@ class PetNotifierTest extends MockedNotifierTest {
         when(config.nameFilterMode()).thenReturn(FilterMode.ALLOW);
         when(config.filteredNames()).thenReturn("xqc");
         settingsManager.init();
+        accountTracker.init();
 
         // send fake message
         notifier.onChatMessage("You feel something weird sneaking into your backpack.");
@@ -479,6 +560,7 @@ class PetNotifierTest extends MockedNotifierTest {
         // ignore notifications for our player name
         when(config.filteredNames()).thenReturn(PLAYER_NAME);
         settingsManager.init();
+        accountTracker.init();
 
         // send fake message
         notifier.onChatMessage("You feel something weird sneaking into your backpack.");

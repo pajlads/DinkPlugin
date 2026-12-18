@@ -142,14 +142,14 @@ class RarityServiceTest extends AbstractRarityServiceTest {
     @DisplayName("Ensure correct drop rate is calculated when multiple rolls are performed")
     void testMultipleRolls() {
         double p = 1.0 / 25;
-        test("Vorkath", ItemID.DEATHRUNE, 800, p * p);
-        test("Vorkath", ItemID.DEATHRUNE, 400, 2 * p * (1 - p));
+        test("Vorkath", ItemID.DEATHRUNE, 500, p * p);
+        test("Vorkath", ItemID.DEATHRUNE, 250, 2 * p * (1 - p));
     }
 
     @Test
     @DisplayName("Ensure accurate drop rate for rare seed table")
     void testSeeds() {
-        test("Sarachnis", ItemID.SNAPE_GRASS_SEED, 5, 1.0 / 2_950);
+        test("Sarachnis", ItemID.SNAPE_GRASS_SEED, 9, 1.0 / 2_725);
     }
 
     @Test
@@ -214,9 +214,16 @@ class RarityServiceTest extends AbstractRarityServiceTest {
     }
 
     @Test
+    @DisplayName("Ignore RDT drop rate if an 'Always' rate exists for the same item")
+    void testAlwaysRDT() {
+        OptionalDouble rarity = service.getRarity("Rune dragon", ItemID.RUNITE_BAR, 1);
+        assertFalse(rarity.isPresent());
+    }
+
+    @Test
     @DisplayName("Ensure accurate drop rate for 'Nothing'")
     void testNothing() {
-        test("Air elemental", -1, 0, 1 / 128.2);
+        test("Air elemental", -1, 0, 1 / 4.4127);
     }
 
     @Test

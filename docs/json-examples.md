@@ -1,8 +1,13 @@
 ### Structure
 
-Every Dink `POST` request is a [multipart](https://datatracker.ietf.org/doc/html/rfc2046#section-5.1) body.
+If a Dink notification does not have an image attached, the type of the request body is `application/json`. Otherwise, Dink `POST`s [multipart](https://datatracker.ietf.org/doc/html/rfc2046#section-5.1) bodies.
+Note: `Content-Type` headers can also contain `charset` (UTF-8).
 
-In particular, the `Content-Type` is [`multipart/form-data`](https://datatracker.ietf.org/doc/html/rfc7578) to accomodate the below JSON and optional screenshots in accordance with the [Discord API specification](https://discord.com/developers/docs/reference#uploading-files).
+In the examples below, `content` is populated instead of `embeds` for simplicity; this would correspond to the advanced setting 'Use Rich Embeds' being disabled. Third-party integrations should rely on the `extra` object instead of `content`/`embeds`.
+
+#### Multipart Bodies
+
+In particular, the `Content-Type` is [`multipart/form-data`](https://datatracker.ietf.org/doc/html/rfc7578) to accomodate the below JSON and screenshots in accordance with the [Discord API specification](https://discord.com/developers/docs/reference#uploading-files).
 
 Thus, any third-party consumer should utilize the body entity named `payload_json` to access the relevant JSON object. The optional body entity for the screenshot is named `file`, and the underlying data stream (which should not exceed 8MB) can be `image/png` or `image/jpeg` (less common).
 
@@ -18,8 +23,6 @@ For Jooby, utilize the [`form`](https://javadoc.io/static/io.jooby/jooby/3.0.9/i
 For Vert.x-Web, utilize the [`formAttributes`](https://vertx.io/docs/apidocs/io/vertx/core/http/HttpServerRequest.html#formAttributes--) method.  
 For Quarkus, utilize the [`@RestForm`](https://quarkus.io/guides/rest#multipart) annotation.  
 For Spring, utilize the [`@RequestPart`](https://docs.spring.io/spring-framework/docs/current/javadoc-api/org/springframework/web/bind/annotation/RequestPart.html) annotation.
-
-In the examples below, `content` is populated instead of `embeds` for simplicity; this would correspond to the advanced setting 'Use Rich Embeds' being disabled. Third-party integrations should rely on the `extra` object instead of `content`/`embeds`.
 
 ### All
 
@@ -50,6 +53,7 @@ JSON sent with every notification but only in certain circumstances:
     "avatarHash": "abc123def345abc123def345abc123de"
   },
   "world": 518,
+  "worldTypes": ["MEMBERS", "HARDCORE_MAIN"],
   "regionId": 12850
 }
 ```
@@ -57,7 +61,8 @@ JSON sent with every notification but only in certain circumstances:
 `clanName` is only sent when the player is in a clan and has the advanced setting `Send Clan Name` enabled.  
 `groupIronClanName` is only sent when the player is a GIM and has the advanced setting `Send GIM Clan Name` enabled.  
 The `discordUser` object is only sent when Discord is open and the advanced setting `Send Discord Profile` is enabled.  
-`world` and `regionId` are only sent when the advanced setting `Include Location` is enabled (default: true).
+`world`, `worldTypes`, and `regionId` are only sent when the advanced setting `Include Location` is enabled (default: true).  
+`worldTypes` lists the names of the [`WorldType`](https://static.runelite.net/runelite-api/apidocs/net/runelite/api/WorldType.html) values that apply to the current world, and is empty for worlds without any (e.g., a standard free-to-play world).
 
 Note: The examples below omit `playerName`, `accountType`, and `dinkAccountHash` keys because they are always the same.
 
@@ -245,7 +250,15 @@ JSON for Loot Notifications:
     "category": "EVENT",
     "killCount": 60,
     "rarestProbability": 0.001,
-    "npcId": null
+    "npcId": null,
+    "amascutMetadata": {
+      "teamSize": 3,
+      "rewardPoints": 12345,
+      "raidLevel": 345,
+      "raidDamage": 6789,
+      "petProbability": 0.01,
+      "purpleProbability": 0.1
+    }
   },
   "type": "LOOT"
 }
@@ -261,7 +274,7 @@ The possible values for `extra.items[].criteria` correspond to our [`LootCriteri
 
 The items are valued at GE prices (when possible) if the user has not disabled the `Use actively traded price` base RuneLite setting. Otherwise, the store price of the item is used.
 
-The `extra.party` field is only populated for raids loot (i.e., COX, TOA, TOB).
+The `extra.party` field is only populated for raids loot (i.e., COX, TOA, TOB, TFA).
 
 The `extra.npcId` field is populated only if the `category` is NPC or PICKPOCKET.
 
@@ -910,5 +923,46 @@ JSON for Logout Notifications:
 {
   "type": "LOGOUT",
   "content": "%USERNAME% logged out"
+}
+```
+
+JSON for Tombs of Amascut Purple Chest Notifications:
+
+```json5
+{
+  "type": "TOA_UNIQUE",
+  "content": "%USERNAME% rolled a purple (unique) drop from Tombs of Amascut!",
+  "extra": {
+    "party": ["%USERNAME%", "another RSN", "yet another RSN"],
+    "rewardPoints": 30000,
+    "raidLevels": 550,
+    "probability": 0.2
+  }
+}
+```
+
+JSON for opening GIM Shared Bank:
+
+```json5
+{
+  "type": "GROUP_BANK_CONTENTS",
+  "content": "%USERNAME% opened the GIM shared bank containing %ITEM_COUNT% items worth %TOTAL_VALUE% with %SLOT_COUNT% slots unlocked",
+  "extra": {
+    "slots": 80,
+    "items": [
+      {
+        "id": 315,
+        "name": "Shrimps",
+        "quantity": 2,
+        "priceEach": 56
+      },
+      {
+        "id": 1205,
+        "name": "Bronze dagger",
+        "quantity": 1,
+        "priceEach": 53
+      }
+    ]
+  }
 }
 ```

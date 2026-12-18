@@ -240,6 +240,7 @@ public class LevelNotifier extends BaseNotifier {
             .replacement("%SKILL%", skillMessage.build())
             .replacement("%TOTAL_LEVEL%", Replacements.ofText(String.valueOf(client.getTotalLevel())))
             .replacement("%TOTAL_XP%", Replacements.ofText(totalXp))
+            .replacement("%WORLD%", Replacements.ofText(String.valueOf(client.getWorld())))
             .build();
 
         createMessage(config.levelSendImage(), NotificationBody.builder()
@@ -283,6 +284,15 @@ public class LevelNotifier extends BaseNotifier {
             lSkills.put(skill, level);
         }
 
+        // Determine whether a screenshot should be included
+        boolean sendImage;
+        if (config.levelSendImage()) {
+            int imageThreshold = config.levelMinScreenshotValue();
+            sendImage = imageThreshold <= 1 || lSkills.values().stream().anyMatch(lvl -> lvl >= imageThreshold);
+        } else {
+            sendImage = false;
+        }
+
         // Separately check for combat level increase for extra data
         Boolean combatLevelUp = lSkills.remove(COMBAT_NAME) != null; // remove Combat from levelledSkills
         Integer combatLevel = currentLevels.remove(COMBAT_NAME); // remove Combat from allSkills
@@ -318,10 +328,11 @@ public class LevelNotifier extends BaseNotifier {
             .replacement("%SKILL%", skillMessage.build())
             .replacement("%TOTAL_LEVEL%", Replacements.ofText(String.valueOf(totalLevel)))
             .replacement("%TOTAL_XP%", Replacements.ofText(QuantityFormatter.formatNumber(client.getOverallExperience())))
+            .replacement("%WORLD%", Replacements.ofText(String.valueOf(client.getWorld())))
             .build();
 
         // Fire notification
-        createMessage(config.levelSendImage(), NotificationBody.builder()
+        createMessage(sendImage, NotificationBody.builder()
             .text(fullNotification)
             .extra(new LevelNotificationData(lSkills, currentLevels, combatData))
             .type(NotificationType.LEVEL)

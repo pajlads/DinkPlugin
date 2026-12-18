@@ -273,6 +273,7 @@ public class DeathNotifier extends BaseNotifier {
             .template(template)
             .replacementBoundary("%")
             .replacement("%USERNAME%", Replacements.ofText(Utils.getPlayerName(client)))
+            .replacement("%WORLD%", Replacements.ofText(String.valueOf(client.getWorld())))
             .replacement("%VALUELOST%", Replacements.ofText(QuantityFormatter.quantityToStackSize(losePrice)));
         if (pvp) {
             builder.replacement("%PKER%", Replacements.ofText(killer));
@@ -460,7 +461,7 @@ public class DeathNotifier extends BaseNotifier {
     }
 
     static {
-        INTERACTING = (localPlayer, a) -> a != null && !a.isDead() && a.getInteracting() == localPlayer;
+        INTERACTING = (localPlayer, a) -> a != null && a != localPlayer && !a.isDead() && a.getInteracting() == localPlayer;
 
         NPC_VALID = comp -> comp != null && comp.isInteractible() && !comp.isFollower() && comp.getCombatLevel() > 0;
 
