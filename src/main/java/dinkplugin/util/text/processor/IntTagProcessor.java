@@ -2,8 +2,7 @@ package dinkplugin.util.text.processor;
 
 import dinkplugin.util.text.ChatMarkupFormats;
 import dinkplugin.util.text.ExpansionContext;
-
-import java.util.function.UnaryOperator;
+import dinkplugin.util.text.ExpansionUtil;
 
 public class IntTagProcessor implements TagProcessor {
     @Override
@@ -12,32 +11,26 @@ public class IntTagProcessor implements TagProcessor {
     }
 
     @Override
-    public void process(String tag, StringBuilder output, ExpansionContext context, UnaryOperator<String> recursiveExpansion) {
-        int eqIdx = tag.indexOf('=');
-        if (eqIdx == -1) {
-            int colonIdx = tag.indexOf(':');
-            if (colonIdx == -1) {
-                // full name like "int_0"
-                int value = context.getInt(tag) != null ? context.getInt(tag) : -1;
-                output.append(value);
-            } else {
-                String name = tag.substring(0, colonIdx); // full name like "int_0"
-                String format = tag.substring(colonIdx + 1);
-                int value = context.getInt(name) != null ? context.getInt(name) : -1;
-                output.append(ChatMarkupFormats.format(value, format));
-            }
-        } else {
-            String name = tag.substring(0, eqIdx); // full name like "int_0"
-            String valueStr = tag.substring(eqIdx + 1);
-            if (valueStr.equals("pronoun")) {
-                context.setInt(name, context.getPronoun());
-            } else {
-                try {
-                    context.setInt(name, Integer.parseInt(valueStr));
-                } catch (NumberFormatException e) {
-                    context.setInt(name, 0);
-                }
-            }
+    public void process(String tag, StringBuilder output, ExpansionContext context, RecursiveExpander recursiveExpansion) {
+        // Split on '=' / ':' (first two parts). "int_0=" is a read, not an assignment.
+        ExpansionUtil.Split2 set = ExpansionUtil.split2(tag, '=');
+        if (set.count != 1) {
+            context.setInt(set.first, "pronoun".equals(set.second) ? context.getPronoun() : parseValue(set.second));
+            return;
         }
+
+        ExpansionUtil.Split2 get = ExpansionUtil.split2(tag, ':');
+        Integer stored = context.getInt(get.first);
+        int value = stored != null ? stored : -1;
+        if (get.count == 1) {
+            output.append(value);
+        } else {
+            ChatMarkupFormats.appendFormat(output, value, get.second);
+        }
+    }
+
+    private static int parseValue(String valueStr) {
+        Integer parsed = ExpansionUtil.parseIntOrNull(valueStr);
+        return parsed != null ? parsed : 0;
     }
 }

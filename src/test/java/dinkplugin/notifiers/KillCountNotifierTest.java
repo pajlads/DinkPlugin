@@ -3,7 +3,6 @@ package dinkplugin.notifiers;
 import com.google.inject.testing.fieldbinder.Bind;
 import dinkplugin.message.templating.Replacements;
 import dinkplugin.message.templating.Template;
-import dinkplugin.util.TimeUtils;
 import dinkplugin.message.NotificationBody;
 import dinkplugin.message.NotificationType;
 import dinkplugin.notifiers.data.BossNotificationData;
@@ -51,7 +50,7 @@ class KillCountNotifierTest extends MockedNotifierTest {
         when(config.killCountLapMessage()).thenReturn("%USERNAME% has completed %COUNT% laps at %BOSS%");
 
         // init client mocks
-        when(client.getVarbitValue(TimeUtils.ENABLE_PRECISE_TIMING)).thenReturn(1);
+        when(client.getVarbitValue(VarbitID.OPTION_PRECISE_TIMING)).thenReturn(1);
         mockNpcs(new NPC[0]);
     }
 
@@ -328,7 +327,7 @@ class KillCountNotifierTest extends MockedNotifierTest {
     void testNotifyPbImprecise() {
         // more mocks
         when(config.killCountInterval()).thenReturn(99);
-        when(client.getVarbitValue(TimeUtils.ENABLE_PRECISE_TIMING)).thenReturn(0);
+        when(client.getVarbitValue(VarbitID.OPTION_PRECISE_TIMING)).thenReturn(0);
 
         // fire events
         String gameMessage = "Your Zulrah kill count is: 13.";

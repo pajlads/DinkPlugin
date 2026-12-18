@@ -3,30 +3,26 @@ package dinkplugin.util.text.processor;
 import dinkplugin.util.text.ExpansionUtil;
 import dinkplugin.util.text.ExpansionContext;
 
-import java.util.function.UnaryOperator;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
-
 public class TextPronounTagProcessor implements TagProcessor {
-    private static final Pattern TEXT_PRONOUN_PATTERN = Pattern.compile("^text_pronoun\\((.*)\\)$");
+    private static final String PREFIX = "text_pronoun(";
 
     @Override
     public boolean accepts(String tag) {
-        return tag.startsWith("text_pronoun(");
+        return tag.startsWith(PREFIX);
     }
 
     @Override
-    public void process(String tag, StringBuilder output, ExpansionContext context, UnaryOperator<String> recursiveExpansion) {
-        Matcher matcher = TEXT_PRONOUN_PATTERN.matcher(tag);
-        if (!matcher.find()) {
+    public void process(String tag, StringBuilder output, ExpansionContext context, RecursiveExpander recursiveExpansion) {
+        if (!tag.endsWith(")")) {
             return;
         }
-        if (context.getPronoun() < 0 || context.getPronoun() > 2) {
+        final int pronoun = context.getPronoun();
+        if (pronoun < 0 || pronoun > 2) {
             return;
         }
-        String[] options = ExpansionUtil.splitArgs(matcher.group(1));
-        if (context.getPronoun() < options.length) {
-            output.append(options[context.getPronoun()]);
+        String[] options = ExpansionUtil.splitArgs(tag.substring(PREFIX.length(), tag.length() - 1));
+        if (pronoun < options.length) {
+            output.append(options[pronoun]);
         }
     }
 }
