@@ -1,5 +1,6 @@
 ## Unreleased
 
+- Minor: Add rarity of Aggy for pet notifications. (#1058)
 - Bugfix: Evaluate new text tags in game messages. (#1056)
 
 ## 1.15.4
