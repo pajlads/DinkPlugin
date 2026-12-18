@@ -376,6 +376,7 @@ public class PetNotifier extends BaseNotifier {
                     return kc != null && kc > 0 ? kc * 3 : null;
                 }
             }),
+            entry("Aggy", new KcSource("Mad Angel", 1.0 / 2_000)),
             entry("Baby chinchompa", new SkillSource(Skill.HUNTER, 82_758, 315)), // black chinchompas
             entry("Baby mole", new KcSource("Giant Mole", 1.0 / 3_000)),
             entry("Baron", new KcSource("Duke Sucellus", 1.0 / 2_500)),
