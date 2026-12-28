@@ -2,8 +2,6 @@ package dinkplugin.util.text.processor;
 
 import dinkplugin.util.text.ExpansionContext;
 
-import java.util.function.UnaryOperator;
-
 public class TextTagProcessor implements TagProcessor {
     @Override
     public boolean accepts(String tag) {
@@ -18,7 +16,7 @@ public class TextTagProcessor implements TagProcessor {
     }
 
     @Override
-    public void process(String tag, StringBuilder output, ExpansionContext context, UnaryOperator<String> recursiveExpansion) {
+    public void process(String tag, StringBuilder output, ExpansionContext context, RecursiveExpander recursiveExpansion) {
         output.append('<').append(tag).append('>');
     }
 }
